@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
-    <img alt="semconv-migrate" src="docs/assets/wordmark-light.svg" width="460">
-  </picture>
+  <img alt="semconv-migrate" src="docs/assets/logo.png" width="460">
 </p>
 
 <p align="center">
