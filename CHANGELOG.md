@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Fix: constants that convert units (`x / 1000`, `x * 0.001`) are rescaled so the query keeps
+  returning the same values; before, a renamed ms -> s metric could end up 1000x too small.
+- Fix: `fix` no longer half-migrates a query that also needs a manual change (for example a
+  label with no one-to-one replacement). Such queries, with their legends and panel units, are
+  left unchanged and listed.
+
 ## 0.1.0
 
 First release.

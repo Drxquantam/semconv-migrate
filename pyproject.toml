@@ -1,6 +1,6 @@
 [project]
 name = "semconv-migrate"
-version = "0.1.0"
+version = "0.1.1"
 description = "Find and fix Grafana dashboards and Prometheus alerts broken by OpenTelemetry semantic-convention renames. Fully offline."
 readme = "README.md"
 license = "Apache-2.0"
