@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="semconv-migrate" src="docs/assets/logo.png" width="460">
+  <img alt="semconv-migrate" src="https://raw.githubusercontent.com/Drxquantam/semconv-migrate/main/docs/assets/logo.png" width="460">
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
   <a href="https://pypistats.org/packages/semconv-migrate"><img alt="Downloads per month" src="https://img.shields.io/pypi/dm/semconv-migrate?label=downloads%2Fmonth"></a>
   -->
   <a href="https://github.com/Drxquantam/semconv-migrate/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Drxquantam/semconv-migrate/ci.yml?branch=main&label=CI"></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="https://github.com/Drxquantam/semconv-migrate/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="100% offline" src="https://img.shields.io/badge/runs-100%25%20offline-818cf8">
 </p>
 
@@ -67,9 +67,9 @@ $ semconv-migrate fix --include-review --dry-run examples/before
 +          summary: "p99 latency for {{ $labels.http_request_method }} {{ $labels.http_route }} is high"
 ```
 
-The full before/after pair is in [`examples/`](examples/). In CI, `promtool` checks that the
+The full before/after pair is in [`examples/`](https://github.com/Drxquantam/semconv-migrate/blob/main/examples/). In CI, `promtool` checks that the
 fixed rules fire on new-convention data exactly as the original rules fire on old data
-([`scripts/promtool_e2e.py`](scripts/promtool_e2e.py)).
+([`scripts/promtool_e2e.py`](https://github.com/Drxquantam/semconv-migrate/blob/main/scripts/promtool_e2e.py)).
 
 ## Install
 
@@ -129,19 +129,19 @@ The Markdown report is added to the job summary.
 
 ## Where the rename data comes from
 
-[`src/semconv_migrate/data/kb.json`](src/semconv_migrate/data/kb.json) is built from the
+[`src/semconv_migrate/data/kb.json`](https://github.com/Drxquantam/semconv-migrate/blob/main/src/semconv_migrate/data/kb.json) is built from the
 [semantic-conventions](https://github.com/open-telemetry/semantic-conventions) repository,
 releases v1.21.0 to v1.45.0: the deprecation entries in its model YAML and the tables in its
 migration guides. Nothing is written by hand. Rebuild it from a local clone with
 `semconv-migrate kb build`. Guide rows the builder cannot classify are listed in
-[`docs/kb-build-report.txt`](docs/kb-build-report.txt) rather than guessed.
+[`docs/kb-build-report.txt`](https://github.com/Drxquantam/semconv-migrate/blob/main/docs/kb-build-report.txt) rather than guessed.
 
 ## Accuracy
 
 On 1,563 queries from seven public repositories (the OpenTelemetry demo at four releases,
 .NET Aspire samples, Grafana's intro-to-mltp, and kube-prometheus as a non-OpenTelemetry
 control), every query parsed, every fix verified, and the control produced no findings. See
-[`bench/`](bench/) for the method and numbers.
+[`bench/`](https://github.com/Drxquantam/semconv-migrate/blob/main/bench/) for the method and numbers.
 
 ## Limitations
 
@@ -162,12 +162,12 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
-Design decisions are recorded in [`docs/decisions/`](docs/decisions/).
+Design decisions are recorded in [`docs/decisions/`](https://github.com/Drxquantam/semconv-migrate/blob/main/docs/decisions/).
 
 ## Contributing
 
-Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request,
-and please follow our [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately
-(see [SECURITY.md](SECURITY.md)).
+Contributions are welcome! Read [CONTRIBUTING.md](https://github.com/Drxquantam/semconv-migrate/blob/main/CONTRIBUTING.md) before opening a pull request,
+and please follow our [Code of Conduct](https://github.com/Drxquantam/semconv-migrate/blob/main/CODE_OF_CONDUCT.md). Report security issues privately
+(see [SECURITY.md](https://github.com/Drxquantam/semconv-migrate/blob/main/SECURITY.md)).
 
-Licence: Apache-2.0. See [NOTICE](NOTICE) for the projects this one builds on.
+Licence: Apache-2.0. See [NOTICE](https://github.com/Drxquantam/semconv-migrate/blob/main/NOTICE) for the projects this one builds on.
