@@ -225,3 +225,15 @@ def test_random_expressions_agree_with_reference(src: str) -> None:
 def test_grafana_variables_in_function_and_grouping_positions(src: str) -> None:
     parsed = parse_checked(src)
     assert parsed.has_grafana_vars
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        '1 - sum(:node_memory_MemAvailable_bytes:sum{cluster="a"})',
+        "rate(x[5m:1m])",
+        "max_over_time(rate(x[5m])[$__range:$__interval])",
+    ],
+)
+def test_colon_names_and_subqueries(src: str) -> None:
+    parse_checked(src)
