@@ -647,13 +647,20 @@ class _Analyzer:
             if op in COMPARISON and node.return_bool:
                 return 1.0 if ls == rs else None
             return ls if ls == rs else None
-        if op == "*":
+        if op in ("*", "/"):
+            for const, other_scale, side in ((rconst, ls, node.rhs), (lconst, rs, node.lhs)):
+                if not const:
+                    continue
+                if isinstance(other_scale, Bucket):
+                    return other_scale  # scaling bucket counts leaves quantiles unchanged
+                if isinstance(other_scale, float) and other_scale != 1.0:
+                    # Rescale the constant so the expression returns the same values as before:
+                    # x*c -> c/f, x/c and c/x -> c*f.
+                    factor = 1 / other_scale if op == "*" else other_scale
+                    self._scale_constant(side, factor, node)
+                    return 1.0
             if isinstance(ls, float) and isinstance(rs, float):
-                return ls * rs
-            return None
-        if op == "/":
-            if isinstance(ls, float) and isinstance(rs, float):
-                return ls / rs
+                return ls * rs if op == "*" else ls / rs
             return None
         return 1.0 if ls == 1.0 and rs == 1.0 else None
 
@@ -688,8 +695,8 @@ class _Analyzer:
                 new=new_text,
                 start=number.start,
                 end=number.end,
-                message=f"Threshold `{number.text}` must be scaled to `{new_text}` because the "
-                f"metric's unit changed (x{format_number(factor)})",
+                message=f"Constant `{number.text}` becomes `{new_text}` so the query keeps "
+                f"returning the same values: the metric's unit changed (x{format_number(factor)})",
                 evidence=self._unit_evidence(),
                 edits=[Edit(start=number.start, end=number.end, old=number.text, new=new_text)],
             )

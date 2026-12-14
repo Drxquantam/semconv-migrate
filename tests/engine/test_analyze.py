@@ -236,3 +236,40 @@ def test_format_number() -> None:
 def test_name_regex_matching_old_and_new_names_is_fine(index: KBIndex) -> None:
     assert analyze('{__name__=~"db_client_connection.*"}', index).findings == []
     assert analyze('{__name__=~".+_bucket"}', index).findings == []
+
+
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        (
+            "rate(http_server_duration_milliseconds_sum[5m]) / 1000",
+            "rate(http_server_request_duration_seconds_sum[5m]) / 1",
+        ),
+        (
+            "rate(http_server_duration_milliseconds_sum[5m]) * 0.001",
+            "rate(http_server_request_duration_seconds_sum[5m]) * 1",
+        ),
+        (
+            "1000 * rate(http_server_duration_milliseconds_sum[5m])",
+            "1000000 * rate(http_server_request_duration_seconds_sum[5m])",
+        ),
+        (
+            "rate(http_server_duration_milliseconds_sum[5m]) / 1000 > 0.5",
+            "rate(http_server_request_duration_seconds_sum[5m]) / 1 > 0.5",
+        ),
+    ],
+)
+def test_arithmetic_constants_keep_query_output(index: KBIndex, src: str, expected: str) -> None:
+    res = analyze(src, index)
+    assert apply_edits(src, [e for f in res.findings for e in f.edits]) == expected
+    assert res.result_scale == 1.0
+
+
+def test_bucket_counts_divided_by_constant_keep_bucket_scale(index: KBIndex) -> None:
+    src = (
+        "histogram_quantile(0.9, sum by (le) "
+        "(rate(http_server_duration_milliseconds_bucket[5m])) / 10)"
+    )
+    res = analyze(src, index)
+    assert res.result_scale == pytest.approx(0.001)
+    assert not any(f.kind == FindingKind.UNIT_CHANGE for f in res.findings)
