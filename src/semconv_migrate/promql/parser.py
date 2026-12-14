@@ -254,6 +254,8 @@ class _Parser:
             return self.selector(None, tok.start)
         if tok.kind == Kind.GVAR:
             name = self.name_parts()
+            if self.peek().kind == Kind.LPAREN:
+                return self.call_rest(name.start, name.value)
             if self.peek().kind == Kind.LBRACE:
                 return self.selector(name, name.start)
             if name.value == tok.text:
@@ -303,6 +305,8 @@ class _Parser:
             labels.append(self.label_name())
             if self.peek().kind == Kind.COMMA:
                 self.next()
+            elif self.peek().kind == Kind.GVAR:
+                continue  # `by (job $extra)`: the variable usually expands to ", label"
             elif self.peek().kind != Kind.RPAREN:
                 raise ParseError(f"expected ',' or ')' at offset {self.peek().start}")
         self.expect(Kind.RPAREN)
@@ -346,6 +350,10 @@ class _Parser:
 
     def call(self) -> Call:
         func = self.next()
+        return self.call_rest(func.start, func.text)
+
+    def call_rest(self, start: int, func: str) -> Call:
+        """Arguments of a call to `func` (a function name or a Grafana variable)."""
         self.expect(Kind.LPAREN)
         args: list[Node] = []
         while self.peek().kind != Kind.RPAREN:
@@ -355,7 +363,7 @@ class _Parser:
             elif self.peek().kind != Kind.RPAREN:
                 raise ParseError(f"expected ',' or ')' at offset {self.peek().start}")
         close = self.expect(Kind.RPAREN)
-        return Call(func.start, close.end, func.text, args)
+        return Call(start, close.end, func, args)
 
     def aggregate(self) -> Aggregate:
         op = self.next()

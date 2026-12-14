@@ -210,3 +210,18 @@ def _vector(draw: st.DrawFn, depth: int = 0) -> str:
 @given(_vector())
 def test_random_expressions_agree_with_reference(src: str) -> None:
     parse_checked(src)
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'sum(${metric:value}(otelcol_receiver_accepted_spans{job="$job"}[$__rate_interval]))'
+        " by (receiver $grouping)",
+        "sum by (job $grouping, instance) (up)",
+        "$fn(up)",
+        "a / on (job $extra) b",
+    ],
+)
+def test_grafana_variables_in_function_and_grouping_positions(src: str) -> None:
+    parsed = parse_checked(src)
+    assert parsed.has_grafana_vars

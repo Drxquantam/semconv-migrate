@@ -44,13 +44,37 @@ def mask_grafana(src: str, tree: ast.Node) -> str:
         for dur in _durations(node):
             if dur.seconds is None:
                 edits.append((dur.start, dur.end, "5m"))
+        if isinstance(node, ast.Call) and _GVAR_RE.search(node.func):
+            edits.append((node.start, node.start + len(node.func), _func_placeholder(node)))
+        grouped = {id(n) for n in _group_names(node)}
         for name in _names(node):
             if name.dynamic:
-                edits.append((name.start, name.end, _GVAR_RE.sub("gvar", name.value)))
+                text = _GVAR_RE.sub("gvar", name.value)
+                before = src[: name.start].rstrip()
+                if id(name) in grouped and before and before[-1] not in "(,":
+                    text = ", " + text
+                edits.append((name.start, name.end, text))
     out = src
     for start, end, text in sorted(edits, reverse=True):
         out = out[:start] + text + out[end:]
     return out
+
+
+def _func_placeholder(call: ast.Call) -> str:
+    """A real function with the same shape as a call through a Grafana variable."""
+    if len(call.args) == 1 and isinstance(call.args[0], ast.MatrixSelector):
+        return "rate"
+    if len(call.args) == 1:
+        return "abs"
+    return "vector"
+
+
+def _group_names(node: ast.Node) -> list[ast.Name]:
+    if isinstance(node, ast.Aggregate) and node.grouping:
+        return list(node.grouping)
+    if isinstance(node, ast.Binary) and node.matching:
+        return [*node.matching.labels, *node.matching.include]
+    return []
 
 
 def _durations(node: ast.Node) -> list[ast.Duration]:
