@@ -40,11 +40,36 @@ def _transition(site: Site, edits: list[Edit]) -> list[Edit]:
     return [Edit(start=start, end=end, old=body, new=f"({body}) or ({new_body})")]
 
 
+def held_sites(fs: FileScan) -> list[Site]:
+    """Queries left unchanged because part of them needs a manual change.
+
+    Applying only the automatic part could turn a query that is merely outdated into one that
+    returns wrong results (e.g. a renamed metric still filtered on a label that no longer
+    exists), so such a query, its legend and its panel unit are left as they are.
+    """
+    held: list[Site] = []
+    for site, _res, findings in fs.results:
+        if site.kind in (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY) and any(
+            f.confidence == Confidence.MANUAL for f in findings
+        ):
+            held.append(site)
+    held_ids = {id(s) for s in held}
+    for site, _res, _findings in fs.results:
+        if any(id(s) in held_ids for s in site.sources):
+            held.append(site)
+    for s in list(held):
+        held.extend(s.linked)
+    return held
+
+
 def plan_file(fs: FileScan, include_review: bool, transition: bool) -> FilePlan | None:
     """Compute the new file text; raise RewriteError if any edit cannot be made exactly."""
     raw_edits: list[tuple[int, int, str]] = []
     plan = FilePlan(fs.display, fs.text)
+    held = {id(s) for s in held_sites(fs)}
     for site, _res, findings in fs.results:
+        if id(site) in held:
+            continue
         chosen = select(findings, include_review)
         if not chosen:
             continue

@@ -15,9 +15,10 @@ from rich.console import Console
 from semconv_migrate import __version__
 from semconv_migrate.engine.analyze import Options
 from semconv_migrate.engine.models import Confidence
+from semconv_migrate.extract.sites import SiteKind
 from semconv_migrate.kb.index import KBIndex, load, load_default
 from semconv_migrate.report import terminal, to_json, to_markdown, to_sarif
-from semconv_migrate.rewrite import RewriteError, plan_file, write
+from semconv_migrate.rewrite import RewriteError, held_sites, plan_file, write
 from semconv_migrate.scan import scan
 
 app = typer.Typer(
@@ -152,7 +153,13 @@ def fix(
     changed = 0
     applied = 0
     failed = False
+    held: list[str] = []
     for fs in scans:
+        held.extend(
+            f"{fs.display}: {s.location}"
+            for s in held_sites(fs)
+            if s.kind in (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY)
+        )
         try:
             plan = plan_file(fs, include_review, transition)
         except RewriteError as e:
@@ -180,6 +187,13 @@ def fix(
         f"{remaining['safe']} safe, {remaining['needs_review']} need review, "
         f"{remaining['manual']} manual."
     )
+    if held:
+        console.print(
+            f"Left {len(held)} quer{'y' if len(held) == 1 else 'ies'} unchanged because part of "
+            "each needs a manual change (see `scan` for the manual findings):"
+        )
+        for location in held:
+            console.print(f"  {location}")
     if not include_review and remaining["needs_review"]:
         console.print("Re-run with --include-review to also apply unit and threshold changes.")
     if failed or result.errors:

@@ -171,3 +171,22 @@ def test_kb_info(kb_file: Path) -> None:
     out = runner.invoke(app, ["kb", "info", "--kb", str(kb_file)])
     assert out.exit_code == EXIT_CLEAN
     assert "renames" in out.output
+
+
+def test_fix_leaves_queries_with_manual_findings_unchanged(tmp_path: Path, kb_file: Path) -> None:
+    rules = tmp_path / "rules.yaml"
+    text = (
+        "groups:\n  - name: g\n    rules:\n"
+        "      - alert: A\n"
+        "        expr: sum by (net_peer_name) "
+        "(rate(rpc_server_duration_milliseconds_count[5m])) > 1\n"
+        "      - alert: B\n"
+        "        expr: sum(db_client_connections_usage) > 1\n"
+    )
+    rules.write_text(text, encoding="utf-8")
+    res = runner.invoke(app, ["fix", str(rules), "--kb", str(kb_file), "--include-review"])
+    assert res.exit_code == EXIT_CLEAN, res.output
+    out = rules.read_text(encoding="utf-8")
+    assert "rpc_server_duration_milliseconds_count" in out
+    assert "db_client_connection_count" in out
+    assert "Left 1 query unchanged" in res.output
