@@ -75,3 +75,4 @@ class ExprResult(BaseModel):
     error: str | None = None
     label_map: dict[str, str] = Field(default_factory=dict)
     transitioned: bool = False
+    result_scale: float | None = 1.0  # factor applied to result values by the fixes

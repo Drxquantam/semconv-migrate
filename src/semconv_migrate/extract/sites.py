@@ -28,6 +28,7 @@ class SiteKind(StrEnum):
     VARIABLE_QUERY = "variable_query"  # Grafana template variable query (label_values etc.)
     LEGEND = "legend"  # Grafana legendFormat, e.g. {{http_method}}
     RULE_TEMPLATE = "rule_template"  # alert labels/annotations, e.g. {{ $labels.http_method }}
+    PANEL_UNIT = "panel_unit"  # Grafana panel display unit, e.g. "ms"
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Site:
     title: str | None = None
     group: int = 0
     linked: list[Site] = field(default_factory=list)
+    sources: list[Site] = field(default_factory=list)  # queries whose values a PANEL_UNIT shows
 
     @property
     def writable(self) -> bool:
@@ -258,6 +260,7 @@ class _Collector:
                 ppath = (*root, key, i)
                 ds = panel.get("datasource", parent_ds)
                 title = panel.get("title")
+                queries: list[Site] = []
                 for j, target in enumerate(panel.get("targets") or []):
                     if not isinstance(target, dict) or not isinstance(target.get("expr"), str):
                         continue
@@ -284,9 +287,24 @@ class _Collector:
                         title,
                         group,
                     )
+                    if site is not None:
+                        queries.append(site)
                     if site is not None and legend is not None:
                         site.linked.append(legend)
                         self.sites.remove(legend)
+                if queries and isinstance(_get(panel, ("fieldConfig", "defaults", "unit")), str):
+                    unit = self.add(
+                        doc,
+                        (*ppath, "fieldConfig", "defaults", "unit"),
+                        SiteKind.PANEL_UNIT,
+                        "grafana-dashboard",
+                        prefix,
+                        layers,
+                        title,
+                        self.next_group(),
+                    )
+                    if unit is not None:
+                        unit.sources = queries
                 self._panels(doc, ppath, panel, prefix, layers, ds)
                 model = (
                     panel.get("libraryPanel", {}).get("model")

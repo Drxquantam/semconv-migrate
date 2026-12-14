@@ -142,6 +142,7 @@ class _Analyzer:
         self.findings: list[Finding] = []
         self.label_map: dict[str, str] = {}
         self.sels: dict[int, _Sel] = {}
+        self.result_scale: float | None = 1.0
 
     # -- identification ------------------------------------------------------------------
     def identify(self) -> None:
@@ -717,7 +718,8 @@ class _Analyzer:
         self.metric_findings()
         self.label_findings()
         self.name_regex_findings()
-        self.scale(self.tree)
+        top = self.scale(self.tree)
+        self.result_scale = top if isinstance(top, float) else None
         self.bucket_label_findings()
 
 
@@ -771,7 +773,9 @@ def analyze(src: str, index: KBIndex, options: Options | None = None) -> ExprRes
     a = _Analyzer(src, parsed.tree, index)
     a.run()
     findings = sorted(a.findings, key=lambda f: (f.start, f.kind))
-    return ExprResult(expr=src, findings=findings, label_map=a.label_map)
+    return ExprResult(
+        expr=src, findings=findings, label_map=a.label_map, result_scale=a.result_scale
+    )
 
 
 __all__ = ["Options", "Strategy", "analyze", "apply_edits", "format_number"]

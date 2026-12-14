@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from semconv_migrate import __version__
 from semconv_migrate.discover import discover
-from semconv_migrate.engine.analyze import Options, analyze
+from semconv_migrate.engine.analyze import Options, analyze, format_number
 from semconv_migrate.engine.models import Confidence, Edit, ExprResult, Finding, FindingKind
 from semconv_migrate.extract.sites import Site, SiteKind, extract
 from semconv_migrate.kb.index import KBIndex
@@ -189,15 +189,80 @@ def scan_file(path: Path, display: str, index: KBIndex, options: Options) -> Fil
     text = raw.decode("utf-8-sig")
     fs = FileScan(path, display, text)
     fs.sites = extract(display, text)
+    analysed: dict[int, tuple[ExprResult, list[Finding]]] = {}
     for site in fs.sites:
+        if site.kind == SiteKind.PANEL_UNIT:
+            continue
         res, findings = analyze_site(site, index, options)
+        analysed[id(site)] = (res, findings)
         all_findings = list(findings)
         for linked in site.linked:
             extra = template_findings(linked, res.label_map, findings)
             if extra:
                 fs.results.append((linked, ExprResult(expr=linked.expr), extra))
         fs.results.append((site, res, all_findings))
+    for site in fs.sites:
+        if site.kind == SiteKind.PANEL_UNIT:
+            sources = [analysed[id(s)] for s in site.sources if id(s) in analysed]
+            unit_findings = panel_unit_findings(site, sources)
+            if unit_findings:
+                fs.results.append((site, ExprResult(expr=site.expr), unit_findings))
     return fs
+
+
+# Grafana unit ids by family, with their size in the family's base unit.
+GRAFANA_UNITS: dict[str, dict[str, float]] = {
+    "time": {"ns": 1e-9, "µs": 1e-6, "ms": 1e-3, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0},
+    "bytes": {"decbytes": 1.0, "deckbytes": 1e3, "decmbytes": 1e6, "decgbytes": 1e9,
+              "bytes": 1.0, "kbytes": 1024.0, "mbytes": 1024.0**2, "gbytes": 1024.0**3},
+}  # fmt: skip
+
+
+def scaled_grafana_unit(unit: str, factor: float) -> str | None:
+    """Grafana unit that shows values multiplied by `factor` the same way `unit` showed them."""
+    for family in GRAFANA_UNITS.values():
+        if unit in family:
+            target = family[unit] / factor
+            for name, size in family.items():
+                if abs(size - target) <= 0.03 * target and (name.startswith("dec") ==
+                                                            unit.startswith("dec")):  # fmt: skip
+                    return name
+            for name, size in family.items():
+                if abs(size - target) <= 0.03 * target:
+                    return name
+    return None
+
+
+def panel_unit_findings(
+    site: Site, sources: list[tuple[ExprResult, list[Finding]]]
+) -> list[Finding]:
+    """A display-unit change for a panel whose queries now return values in another unit."""
+    affected = [res for res, findings in sources if findings]
+    if not affected:
+        return []
+    scales = {res.result_scale for res in affected}
+    if scales == {1.0}:
+        return []
+    evidence = [e for _, fs in sources for f in fs if f.kind == FindingKind.METRIC_RENAME
+                for e in f.evidence][:3]  # fmt: skip
+    unit = site.expr
+    if len(scales) == 1 and len(affected) == len(sources):
+        (factor,) = scales
+        new = scaled_grafana_unit(unit, factor) if factor is not None else None
+        if new is not None and factor is not None:
+            return [Finding(
+                kind=FindingKind.UNIT_CHANGE, confidence=Confidence.REVIEW, old=unit, new=new,
+                start=0, end=len(unit),
+                message=f"Panel unit `{unit}` should become `{new}`: the fixed queries return "
+                f"values multiplied by {format_number(factor)}",
+                evidence=evidence, edits=[Edit(start=0, end=len(unit), old=unit, new=new)],
+            )]  # fmt: skip
+    return [Finding(
+        kind=FindingKind.UNIT_CHANGE, confidence=Confidence.MANUAL, old=unit, start=0,
+        end=len(unit), evidence=evidence,
+        message=f"Panel unit `{unit}` may no longer match: the fixed queries change the unit of "
+        "some or all of the values shown",
+    )]  # fmt: skip
 
 
 def _line_col(text: str, offset: int) -> tuple[int, int]:
