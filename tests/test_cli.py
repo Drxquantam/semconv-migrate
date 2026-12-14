@@ -1,7 +1,7 @@
 from typer.testing import CliRunner
 
-from semconv_drift import __version__
-from semconv_drift.cli import EXIT_ERROR, app
+from semconv_migrate import __version__
+from semconv_migrate.cli import EXIT_ERROR, app
 
 runner = CliRunner()
 

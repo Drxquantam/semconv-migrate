@@ -816,7 +816,7 @@ wheels = [
 ]
 
 [[package]]
-name = "semconv-drift"
+name = "semconv-migrate"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [

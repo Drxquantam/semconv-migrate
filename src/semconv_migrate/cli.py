@@ -6,10 +6,10 @@ from typing import Annotated
 
 import typer
 
-from semconv_drift import __version__
+from semconv_migrate import __version__
 
 app = typer.Typer(
-    name="semconv-drift",
+    name="semconv-migrate",
     help="Find and fix Grafana dashboards and Prometheus rules broken by OpenTelemetry renames.",
     no_args_is_help=True,
 )
@@ -42,7 +42,7 @@ def main(
         bool, typer.Option("--version", callback=_version, is_eager=True, help="Show version.")
     ] = False,
 ) -> None:
-    """semconv-drift: offline migrator for OpenTelemetry semantic-convention renames."""
+    """semconv-migrate: offline migrator for OpenTelemetry semantic-convention renames."""
 
 
 @app.command()
