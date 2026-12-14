@@ -13,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 def _promtool_available() -> bool:
     if shutil.which("promtool"):
         return True
-    if shutil.which("docker"):
-        res = subprocess.run(["docker", "info"], capture_output=True, check=False)
-        return res.returncode == 0
-    return False
+    if not shutil.which("docker"):
+        return False
+    res = subprocess.run(["docker", "info", "--format", "{{.OSType}}"],
+                         capture_output=True, text=True, check=False)  # fmt: skip
+    return res.returncode == 0 and res.stdout.strip() == "linux"
 
 
 @pytest.mark.skipif(not _promtool_available(), reason="needs promtool or a running Docker")

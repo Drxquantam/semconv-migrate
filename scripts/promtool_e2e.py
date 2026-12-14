@@ -17,6 +17,7 @@ Both runs must pass. Uses `promtool` from PATH, or the prom/prometheus Docker im
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -138,10 +139,21 @@ def promtool_cmd(workdir: Path) -> list[str]:
     exe = shutil.which("promtool")
     if exe:
         return [exe]
-    if shutil.which("docker"):
-        return ["docker", "run", "--rm", "-v", f"{workdir}:/work", "-w", "/work",
+    if docker_runs_linux():
+        # The image runs as `nobody`; run as the caller so the 0700 temp dir is readable.
+        user = ["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []
+        return ["docker", "run", "--rm", *user, "-v", f"{workdir}:/work", "-w", "/work",
                 "--entrypoint", "promtool", PROM_IMAGE]  # fmt: skip
-    raise SystemExit("promtool not found and docker is not available")
+    raise SystemExit("promtool not found and no Docker engine running Linux containers")
+
+
+def docker_runs_linux() -> bool:
+    """True when a Docker engine that runs Linux containers is available."""
+    if not shutil.which("docker"):
+        return False
+    res = subprocess.run(["docker", "info", "--format", "{{.OSType}}"],
+                         capture_output=True, text=True, check=False)  # fmt: skip
+    return res.returncode == 0 and res.stdout.strip() == "linux"
 
 
 def run_promtool(workdir: Path, test_file: str) -> subprocess.CompletedProcess[str]:
