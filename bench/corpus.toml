@@ -1,0 +1,56 @@
+# Public repositories used by bench/run.py. Clone each at the listed ref into --root/<dir>.
+# Contents are only read as data; licences are those of each repository.
+
+[[repo]]
+name = "opentelemetry-demo 1.4.0"
+url = "https://github.com/open-telemetry/opentelemetry-demo"
+ref = "1.4.0"
+dir = "otel-demo-1.4.0"
+subdir = "src"
+licence = "Apache-2.0"
+
+[[repo]]
+name = "opentelemetry-demo 1.8.0"
+url = "https://github.com/open-telemetry/opentelemetry-demo"
+ref = "1.8.0"
+dir = "otel-demo-1.8.0"
+subdir = "src"
+licence = "Apache-2.0"
+
+[[repo]]
+name = "opentelemetry-demo 1.12.0"
+url = "https://github.com/open-telemetry/opentelemetry-demo"
+ref = "1.12.0"
+dir = "otel-demo-1.12.0"
+subdir = "src"
+licence = "Apache-2.0"
+
+[[repo]]
+name = "opentelemetry-demo main"
+url = "https://github.com/open-telemetry/opentelemetry-demo"
+ref = "main"
+dir = "open-telemetry_opentelemetry-demo"
+subdir = "src"
+licence = "Apache-2.0"
+
+[[repo]]
+name = "dotnet/aspire-samples"
+url = "https://github.com/dotnet/aspire-samples"
+ref = "main"
+dir = "dotnet_aspire-samples"
+licence = "MIT"
+
+[[repo]]
+name = "grafana/intro-to-mltp"
+url = "https://github.com/grafana/intro-to-mltp"
+ref = "main"
+dir = "grafana_intro-to-mltp"
+licence = "Apache-2.0"
+
+[[repo]]
+name = "kube-prometheus (non-OTel control)"
+url = "https://github.com/prometheus-operator/kube-prometheus"
+ref = "main"
+dir = "prometheus-operator_kube-prometheus"
+subdir = "manifests"
+licence = "Apache-2.0"
