@@ -1,0 +1,2154 @@
+{
+ "_provenance": {
+  "source": "https://github.com/prometheus/otlptranslator",
+  "commit": "4bbfd7babf90d6dd923909a8d5729bc5bbc6809c",
+  "files": [
+   "metric_namer_test.go",
+   "label_namer_test.go"
+  ],
+  "license": "Apache-2.0, Copyright The Prometheus Authors"
+ },
+ "metric": [
+  {
+   "name": "simple metric name without suffixes",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "simple_metric",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "simple_metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with special characters replaced",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric@with#special$chars",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "metric_with_special_chars",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric starting with digit gets underscore prefix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "123metric",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "_123metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with namespace without suffixes",
+   "namer": {
+    "namespace": "test_namespace",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "simple_metric",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "test_namespace_simple_metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "empty metric name without suffixes",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "",
+   "want_unit": "",
+   "want_error": true
+  },
+  {
+   "name": "metric with multiple consecutive special chars",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric@@##$$name",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "metric_name",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric name with only special characters",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "@#$%",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "",
+   "want_unit": "",
+   "want_error": true
+  },
+  {
+   "name": "metric name with only special characters",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "@_#_$_%",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "",
+   "want_unit": "",
+   "want_error": true
+  },
+  {
+   "name": "namespace with special characters",
+   "namer": {
+    "namespace": "test@namespace!!??",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "test_namespace_metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "counter metric with total suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "requests_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "gauge with unit 1 gets ratio suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_usage",
+    "unit": "1",
+    "type": "gauge"
+   },
+   "want": "cpu_usage_ratio",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "counter with unit 1 does not get ratio suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "items",
+    "unit": "1",
+    "type": "monotonic_counter"
+   },
+   "want": "items_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with time unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "response_time",
+    "unit": "ms",
+    "type": "gauge"
+   },
+   "want": "response_time_milliseconds",
+   "want_unit": "milliseconds",
+   "want_error": false
+  },
+  {
+   "name": "metric with bytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "memory_usage",
+    "unit": "By",
+    "type": "gauge"
+   },
+   "want": "memory_usage_bytes",
+   "want_unit": "bytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with per unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests",
+    "unit": "1/s",
+    "type": "gauge"
+   },
+   "want": "requests_per_second",
+   "want_unit": "per_second",
+   "want_error": false
+  },
+  {
+   "name": "metric with complex per unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "throughput",
+    "unit": "By/s",
+    "type": "gauge"
+   },
+   "want": "throughput_bytes_per_second",
+   "want_unit": "bytes_per_second",
+   "want_error": false
+  },
+  {
+   "name": "metric with unknown unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "custom_metric",
+    "unit": "custom_unit",
+    "type": "gauge"
+   },
+   "want": "custom_metric_custom_unit",
+   "want_unit": "custom_unit",
+   "want_error": false
+  },
+  {
+   "name": "metric with unit containing braces is ignored",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "custom_metric",
+    "unit": "{custom}",
+    "type": "gauge"
+   },
+   "want": "custom_metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with per unit containing braces is ignored",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "custom_metric",
+    "unit": "By/{custom}",
+    "type": "gauge"
+   },
+   "want": "custom_metric_bytes",
+   "want_unit": "bytes",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains total suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests_total",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "requests_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains ratio suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_usage_ratio",
+    "unit": "1",
+    "type": "gauge"
+   },
+   "want": "cpu_usage_ratio",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains unit suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "response_time_seconds",
+    "unit": "s",
+    "type": "gauge"
+   },
+   "want": "response_time_seconds",
+   "want_unit": "seconds",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains total suffix with UTF8Allowed",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests_total",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "requests_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains ratio suffix with UTF8Allowed",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_usage_ratio",
+    "unit": "1",
+    "type": "gauge"
+   },
+   "want": "cpu_usage_ratio",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains unit suffix with UTF8Allowed",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "response_time_seconds",
+    "unit": "s",
+    "type": "gauge"
+   },
+   "want": "response_time_seconds",
+   "want_unit": "seconds",
+   "want_error": false
+  },
+  {
+   "name": "metric name already contains type and unit suffix with UTF8Allowed",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_seconds_total",
+    "unit": "s",
+    "type": "monotonic_counter"
+   },
+   "want": "cpu_seconds_total",
+   "want_unit": "seconds",
+   "want_error": false
+  },
+  {
+   "name": "reproduction case for opentelemetry-collector metrics",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "otelcol_process_cpu_seconds",
+    "unit": "s",
+    "type": "monotonic_counter"
+   },
+   "want": "otelcol_process_cpu_seconds_total",
+   "want_unit": "seconds",
+   "want_error": false
+  },
+  {
+   "name": "metric with namespace and suffixes",
+   "namer": {
+    "namespace": "app",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests",
+    "unit": "1/s",
+    "type": "monotonic_counter"
+   },
+   "want": "app_requests_per_second_total",
+   "want_unit": "per_second",
+   "want_error": false
+  },
+  {
+   "name": "metric starting with digit with namespace and suffixes",
+   "namer": {
+    "namespace": "app",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "123_requests",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "app_123_requests_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with only underscores (escaped)",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "___",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "___",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with only underscores (utf8)",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "___",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "___",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with multiple underscores normalized",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric__with__multiple__underscores",
+    "unit": "unit__multiple__underscores",
+    "type": "gauge"
+   },
+   "want": "metric_with_multiple_underscores_unit_multiple_underscores",
+   "want_unit": "unit_multiple_underscores",
+   "want_error": false
+  },
+  {
+   "name": "metric with special chars in unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "custom_metric",
+    "unit": "unit@with#special/chars",
+    "type": "gauge"
+   },
+   "want": "custom_metric_unit_with_special_per_chars",
+   "want_unit": "unit_with_special_per_chars",
+   "want_error": false
+  },
+  {
+   "name": "metric name with only special characters",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "@#$%",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "",
+   "want_unit": "",
+   "want_error": true
+  },
+  {
+   "name": "utf8 metric without suffixes",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "m\u00e9tric_with_\u00f1_chars",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "m\u00e9tric_with_\u00f1_chars",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "utf8 metric with namespace without suffixes",
+   "namer": {
+    "namespace": "test_namespace",
+    "with_suffixes": false,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "m\u00e9tric_with_\u00f1_chars",
+    "unit": "",
+    "type": "gauge"
+   },
+   "want": "test_namespace_m\u00e9tric_with_\u00f1_chars",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "utf8 counter metric with total suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requ\u00easts",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "requ\u00easts_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "utf8 gauge with unit 1 gets ratio suffix",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_usag\u00e9",
+    "unit": "1",
+    "type": "gauge"
+   },
+   "want": "cpu_usag\u00e9_ratio",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "utf8 metric with time unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "resp\u00f8nse_time",
+    "unit": "ms",
+    "type": "gauge"
+   },
+   "want": "resp\u00f8nse_time_milliseconds",
+   "want_unit": "milliseconds",
+   "want_error": false
+  },
+  {
+   "name": "utf8 metric with per unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requ\u00easts",
+    "unit": "1/s",
+    "type": "gauge"
+   },
+   "want": "requ\u00easts_per_second",
+   "want_unit": "per_second",
+   "want_error": false
+  },
+  {
+   "name": "utf8 metric with tebibytes unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "capacity",
+    "unit": "TiBy",
+    "type": "gauge"
+   },
+   "want": "capacity_tebibytes",
+   "want_unit": "tebibytes",
+   "want_error": false
+  },
+  {
+   "name": "utf8 TiBy metric with legacy unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": true
+   },
+   "metric": {
+    "name": "capacity",
+    "unit": "TiBy",
+    "type": "gauge"
+   },
+   "want": "capacity_tibibytes",
+   "want_unit": "tibibytes",
+   "want_error": false
+  },
+  {
+   "name": "utf8 kBy metric with legacy unit mapping passes through unmapped",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": true
+   },
+   "metric": {
+    "name": "transfer",
+    "unit": "kBy",
+    "type": "gauge"
+   },
+   "want": "transfer_kBy",
+   "want_unit": "kBy",
+   "want_error": false
+  },
+  {
+   "name": "utf8 metric with namespace and suffixes",
+   "namer": {
+    "namespace": "\u00f1amespace",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requ\u00easts",
+    "unit": "1/s",
+    "type": "monotonic_counter"
+   },
+   "want": "\u00f1amespace_requ\u00easts_per_second_total",
+   "want_unit": "per_second",
+   "want_error": false
+  },
+  {
+   "name": "metric name with only special characters",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "@#$%",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "@#$%_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "namespace with special characters",
+   "namer": {
+    "namespace": "test@namespace",
+    "with_suffixes": true,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric",
+    "unit": "",
+    "type": "monotonic_counter"
+   },
+   "want": "test@namespace_metric_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "histogram metric type",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "request_duration",
+    "unit": "s",
+    "type": "histogram"
+   },
+   "want": "request_duration_seconds",
+   "want_unit": "seconds",
+   "want_error": false
+  },
+  {
+   "name": "exponential histogram metric type",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "request_size",
+    "unit": "By",
+    "type": "exponential_histogram"
+   },
+   "want": "request_size_bytes",
+   "want_unit": "bytes",
+   "want_error": false
+  },
+  {
+   "name": "summary metric type",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "response_time",
+    "unit": "ms",
+    "type": "summary"
+   },
+   "want": "response_time_milliseconds",
+   "want_unit": "milliseconds",
+   "want_error": false
+  },
+  {
+   "name": "non-monotonic counter metric type",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "active_connections",
+    "unit": "",
+    "type": "non_monotonic_counter"
+   },
+   "want": "active_connections",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "unknown metric type",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "unknown_metric",
+    "unit": "",
+    "type": "unknown"
+   },
+   "want": "unknown_metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "metric with days unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "uptime",
+    "unit": "d",
+    "type": "gauge"
+   },
+   "want": "uptime_days",
+   "want_unit": "days",
+   "want_error": false
+  },
+  {
+   "name": "metric with hours unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "duration",
+    "unit": "h",
+    "type": "gauge"
+   },
+   "want": "duration_hours",
+   "want_unit": "hours",
+   "want_error": false
+  },
+  {
+   "name": "metric with minutes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "timeout",
+    "unit": "min",
+    "type": "gauge"
+   },
+   "want": "timeout_minutes",
+   "want_unit": "minutes",
+   "want_error": false
+  },
+  {
+   "name": "metric with microseconds unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "latency",
+    "unit": "us",
+    "type": "gauge"
+   },
+   "want": "latency_microseconds",
+   "want_unit": "microseconds",
+   "want_error": false
+  },
+  {
+   "name": "metric with nanoseconds unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "precision_time",
+    "unit": "ns",
+    "type": "gauge"
+   },
+   "want": "precision_time_nanoseconds",
+   "want_unit": "nanoseconds",
+   "want_error": false
+  },
+  {
+   "name": "metric with kibibytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cache_size",
+    "unit": "KiBy",
+    "type": "gauge"
+   },
+   "want": "cache_size_kibibytes",
+   "want_unit": "kibibytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with mebibytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "memory",
+    "unit": "MiBy",
+    "type": "gauge"
+   },
+   "want": "memory_mebibytes",
+   "want_unit": "mebibytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with gibibytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "storage",
+    "unit": "GiBy",
+    "type": "gauge"
+   },
+   "want": "storage_gibibytes",
+   "want_unit": "gibibytes",
+   "want_error": false
+  },
+  {
+   "name": "TiBy metric with legacy unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": true
+   },
+   "metric": {
+    "name": "capacity",
+    "unit": "TiBy",
+    "type": "gauge"
+   },
+   "want": "capacity_tibibytes",
+   "want_unit": "tibibytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with tebibytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "capacity",
+    "unit": "TiBy",
+    "type": "gauge"
+   },
+   "want": "capacity_tebibytes",
+   "want_unit": "tebibytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with kBy under default unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "transfer",
+    "unit": "kBy",
+    "type": "gauge"
+   },
+   "want": "transfer_kilobytes",
+   "want_unit": "kilobytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with kBy under legacy unit mapping falls through unmapped",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": true
+   },
+   "metric": {
+    "name": "transfer",
+    "unit": "kBy",
+    "type": "gauge"
+   },
+   "want": "transfer_kBy",
+   "want_unit": "kBy",
+   "want_error": false
+  },
+  {
+   "name": "metric with KBy under default unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "transfer",
+    "unit": "KBy",
+    "type": "gauge"
+   },
+   "want": "transfer_kilobytes",
+   "want_unit": "kilobytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with KBy under legacy unit mapping",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": true
+   },
+   "metric": {
+    "name": "transfer",
+    "unit": "KBy",
+    "type": "gauge"
+   },
+   "want": "transfer_kilobytes",
+   "want_unit": "kilobytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with megabytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "download",
+    "unit": "MBy",
+    "type": "gauge"
+   },
+   "want": "download_megabytes",
+   "want_unit": "megabytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with gigabytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "backup",
+    "unit": "GBy",
+    "type": "gauge"
+   },
+   "want": "backup_gigabytes",
+   "want_unit": "gigabytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with terabytes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "archive",
+    "unit": "TBy",
+    "type": "gauge"
+   },
+   "want": "archive_terabytes",
+   "want_unit": "terabytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with meters unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "distance",
+    "unit": "m",
+    "type": "gauge"
+   },
+   "want": "distance_meters",
+   "want_unit": "meters",
+   "want_error": false
+  },
+  {
+   "name": "metric with volts unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "voltage",
+    "unit": "V",
+    "type": "gauge"
+   },
+   "want": "voltage_volts",
+   "want_unit": "volts",
+   "want_error": false
+  },
+  {
+   "name": "metric with amperes unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "current",
+    "unit": "A",
+    "type": "gauge"
+   },
+   "want": "current_amperes",
+   "want_unit": "amperes",
+   "want_error": false
+  },
+  {
+   "name": "metric with joules unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "energy",
+    "unit": "J",
+    "type": "gauge"
+   },
+   "want": "energy_joules",
+   "want_unit": "joules",
+   "want_error": false
+  },
+  {
+   "name": "metric with watts unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "power",
+    "unit": "W",
+    "type": "gauge"
+   },
+   "want": "power_watts",
+   "want_unit": "watts",
+   "want_error": false
+  },
+  {
+   "name": "metric with grams unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "weight",
+    "unit": "g",
+    "type": "gauge"
+   },
+   "want": "weight_grams",
+   "want_unit": "grams",
+   "want_error": false
+  },
+  {
+   "name": "metric with celsius unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "temperature",
+    "unit": "Cel",
+    "type": "gauge"
+   },
+   "want": "temperature_celsius",
+   "want_unit": "celsius",
+   "want_error": false
+  },
+  {
+   "name": "metric with hertz unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "frequency",
+    "unit": "Hz",
+    "type": "gauge"
+   },
+   "want": "frequency_hertz",
+   "want_unit": "hertz",
+   "want_error": false
+  },
+  {
+   "name": "metric with percent unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "cpu_usage",
+    "unit": "%",
+    "type": "gauge"
+   },
+   "want": "cpu_usage_percent",
+   "want_unit": "percent",
+   "want_error": false
+  },
+  {
+   "name": "metric with per minute unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "requests",
+    "unit": "1/m",
+    "type": "gauge"
+   },
+   "want": "requests_per_minute",
+   "want_unit": "per_minute",
+   "want_error": false
+  },
+  {
+   "name": "metric with per hour unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "events",
+    "unit": "1/h",
+    "type": "gauge"
+   },
+   "want": "events_per_hour",
+   "want_unit": "per_hour",
+   "want_error": false
+  },
+  {
+   "name": "metric with per day unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "transactions",
+    "unit": "1/d",
+    "type": "gauge"
+   },
+   "want": "transactions_per_day",
+   "want_unit": "per_day",
+   "want_error": false
+  },
+  {
+   "name": "metric with per week unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "reports",
+    "unit": "1/w",
+    "type": "gauge"
+   },
+   "want": "reports_per_week",
+   "want_unit": "per_week",
+   "want_error": false
+  },
+  {
+   "name": "metric with per month unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "invoices",
+    "unit": "1/mo",
+    "type": "gauge"
+   },
+   "want": "invoices_per_month",
+   "want_unit": "per_month",
+   "want_error": false
+  },
+  {
+   "name": "metric with per year unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "renewals",
+    "unit": "1/y",
+    "type": "gauge"
+   },
+   "want": "renewals_per_year",
+   "want_unit": "per_year",
+   "want_error": false
+  },
+  {
+   "name": "metric with unknown per unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "custom",
+    "unit": "1/custom_unit",
+    "type": "gauge"
+   },
+   "want": "custom_per_custom_unit",
+   "want_unit": "per_custom_unit",
+   "want_error": false
+  },
+  {
+   "name": "metric with empty per unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric",
+    "unit": "By/",
+    "type": "gauge"
+   },
+   "want": "metric_bytes",
+   "want_unit": "bytes",
+   "want_error": false
+  },
+  {
+   "name": "metric with whitespace in unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric",
+    "unit": " By / s ",
+    "type": "gauge"
+   },
+   "want": "metric_bytes_per_second",
+   "want_unit": "bytes_per_second",
+   "want_error": false
+  },
+  {
+   "name": "metric with only slash in unit",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "metric",
+    "unit": "/",
+    "type": "gauge"
+   },
+   "want": "metric",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "http.request.duration/Prometheus-style",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "http.request.duration",
+    "unit": "ms",
+    "type": "histogram"
+   },
+   "want": "http_request_duration_milliseconds",
+   "want_unit": "milliseconds",
+   "want_error": false
+  },
+  {
+   "name": "http.request.duration/OTel-style",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "http.request.duration",
+    "unit": "ms",
+    "type": "histogram"
+   },
+   "want": "http.request.duration",
+   "want_unit": "milliseconds",
+   "want_error": false
+  },
+  {
+   "name": "http.requests/Prometheus-style",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": true,
+    "utf8_allowed": false,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "http.requests",
+    "unit": "1",
+    "type": "monotonic_counter"
+   },
+   "want": "http_requests_total",
+   "want_unit": "",
+   "want_error": false
+  },
+  {
+   "name": "http.requests/OTel-style",
+   "namer": {
+    "namespace": "",
+    "with_suffixes": false,
+    "utf8_allowed": true,
+    "legacy_unit_mapping": false
+   },
+   "metric": {
+    "name": "http.requests",
+    "unit": "1",
+    "type": "monotonic_counter"
+   },
+   "want": "http.requests",
+   "want_unit": "",
+   "want_error": false
+  }
+ ],
+ "label": [
+  {
+   "label": "label:with:colons",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label:with:colons",
+   "want_error": false
+  },
+  {
+   "label": "label:with:colons",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_colons",
+   "want_error": false
+  },
+  {
+   "label": "label:with:colons",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_colons",
+   "want_error": false
+  },
+  {
+   "label": "label:with:colons",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_colons",
+   "want_error": false
+  },
+  {
+   "label": "label:with:colons",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_colons",
+   "want_error": false
+  },
+  {
+   "label": "LabelWithCapitalLetters",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "LabelWithCapitalLetters",
+   "want_error": false
+  },
+  {
+   "label": "LabelWithCapitalLetters",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "LabelWithCapitalLetters",
+   "want_error": false
+  },
+  {
+   "label": "LabelWithCapitalLetters",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "LabelWithCapitalLetters",
+   "want_error": false
+  },
+  {
+   "label": "LabelWithCapitalLetters",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "LabelWithCapitalLetters",
+   "want_error": false
+  },
+  {
+   "label": "LabelWithCapitalLetters",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "LabelWithCapitalLetters",
+   "want_error": false
+  },
+  {
+   "label": "label!with&special$chars)",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label!with&special$chars)",
+   "want_error": false
+  },
+  {
+   "label": "label!with&special$chars)",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_special_chars_",
+   "want_error": false
+  },
+  {
+   "label": "label!with&special$chars)",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_special_chars_",
+   "want_error": false
+  },
+  {
+   "label": "label!with&special$chars)",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_special_chars_",
+   "want_error": false
+  },
+  {
+   "label": "label!with&special$chars)",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_special_chars_",
+   "want_error": false
+  },
+  {
+   "label": "label_with_foreign_characters_\u5b57\u7b26",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_foreign_characters_\u5b57\u7b26",
+   "want_error": false
+  },
+  {
+   "label": "label_with_foreign_characters_\u5b57\u7b26",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_foreign_characters_",
+   "want_error": false
+  },
+  {
+   "label": "label_with_foreign_characters_\u5b57\u7b26",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_foreign_characters_",
+   "want_error": false
+  },
+  {
+   "label": "label_with_foreign_characters_\u5b57\u7b26",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_foreign_characters___",
+   "want_error": false
+  },
+  {
+   "label": "label_with_foreign_characters_\u5b57\u7b26",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_foreign_characters___",
+   "want_error": false
+  },
+  {
+   "label": "label.with.dots",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label.with.dots",
+   "want_error": false
+  },
+  {
+   "label": "label.with.dots",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_dots",
+   "want_error": false
+  },
+  {
+   "label": "label.with.dots",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_dots",
+   "want_error": false
+  },
+  {
+   "label": "label.with.dots",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_dots",
+   "want_error": false
+  },
+  {
+   "label": "label.with.dots",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label_with_dots",
+   "want_error": false
+  },
+  {
+   "label": ".foo",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": ".foo",
+   "want_error": false
+  },
+  {
+   "label": ".foo",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "_foo",
+   "want_error": false
+  },
+  {
+   "label": ".foo",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "key_foo",
+   "want_error": false
+  },
+  {
+   "label": ".foo",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "_foo",
+   "want_error": false
+  },
+  {
+   "label": ".foo",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "key_foo",
+   "want_error": false
+  },
+  {
+   "label": "123label",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "123label",
+   "want_error": false
+  },
+  {
+   "label": "123label",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "key_123label",
+   "want_error": false
+  },
+  {
+   "label": "123label",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "key_123label",
+   "want_error": false
+  },
+  {
+   "label": "123label",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "key_123label",
+   "want_error": false
+  },
+  {
+   "label": "123label",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "key_123label",
+   "want_error": false
+  },
+  {
+   "label": "_label_starting_with_underscore",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "_label_starting_with_underscore",
+   "want_error": false
+  },
+  {
+   "label": "_label_starting_with_underscore",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "_label_starting_with_underscore",
+   "want_error": false
+  },
+  {
+   "label": "_label_starting_with_underscore",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "key_label_starting_with_underscore",
+   "want_error": false
+  },
+  {
+   "label": "_label_starting_with_underscore",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "_label_starting_with_underscore",
+   "want_error": false
+  },
+  {
+   "label": "_label_starting_with_underscore",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "key_label_starting_with_underscore",
+   "want_error": false
+  },
+  {
+   "label": "__label_starting_with_2underscores",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "__label_starting_with_2underscores",
+   "want_error": false
+  },
+  {
+   "label": "__label_starting_with_2underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "_label_starting_with_2underscores",
+   "want_error": false
+  },
+  {
+   "label": "__label_starting_with_2underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "key_label_starting_with_2underscores",
+   "want_error": false
+  },
+  {
+   "label": "__label_starting_with_2underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "__label_starting_with_2underscores",
+   "want_error": false
+  },
+  {
+   "label": "__label_starting_with_2underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "__label_starting_with_2underscores",
+   "want_error": false
+  },
+  {
+   "label": "\u3088\u3046\u3053\u305d",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "\u3088\u3046\u3053\u305d",
+   "want_error": false
+  },
+  {
+   "label": "\u3088\u3046\u3053\u305d",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "\u3088\u3046\u3053\u305d",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "label__with__double__underscores",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label__with__double__underscores",
+   "want_error": false
+  },
+  {
+   "label": "label__with__double__underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_double_underscores",
+   "want_error": false
+  },
+  {
+   "label": "label__with__double__underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_with_double_underscores",
+   "want_error": false
+  },
+  {
+   "label": "label__with__double__underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label__with__double__underscores",
+   "want_error": false
+  },
+  {
+   "label": "label__with__double__underscores",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label__with__double__underscores",
+   "want_error": false
+  },
+  {
+   "label": "label.name__with&&special##chars",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label.name__with&&special##chars",
+   "want_error": false
+  },
+  {
+   "label": "label.name__with&&special##chars",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "label_name_with_special_chars",
+   "want_error": false
+  },
+  {
+   "label": "label.name__with&&special##chars",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "label_name_with_special_chars",
+   "want_error": false
+  },
+  {
+   "label": "label.name__with&&special##chars",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "label_name__with__special__chars",
+   "want_error": false
+  },
+  {
+   "label": "label.name__with&&special##chars",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "label_name__with__special__chars",
+   "want_error": false
+  },
+  {
+   "label": "__reserved__label__name__",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "__reserved__label__name__",
+   "want_error": false
+  },
+  {
+   "label": "__reserved__label__name__",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "__reserved_label_name__",
+   "want_error": false
+  },
+  {
+   "label": "__reserved__label__name__",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "__reserved_label_name__",
+   "want_error": false
+  },
+  {
+   "label": "__reserved__label__name__",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "__reserved__label__name__",
+   "want_error": false
+  },
+  {
+   "label": "__reserved__label__name__",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "__reserved__label__name__",
+   "want_error": false
+  },
+  {
+   "label": "trailing_underscores___",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "trailing_underscores___",
+   "want_error": false
+  },
+  {
+   "label": "trailing_underscores___",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "trailing_underscores_",
+   "want_error": false
+  },
+  {
+   "label": "trailing_underscores___",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": false,
+   "want": "trailing_underscores_",
+   "want_error": false
+  },
+  {
+   "label": "trailing_underscores___",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "trailing_underscores___",
+   "want_error": false
+  },
+  {
+   "label": "trailing_underscores___",
+   "utf8_allowed": false,
+   "underscore_sanitization": true,
+   "preserve_multiple_underscores": true,
+   "want": "trailing_underscores___",
+   "want_error": false
+  },
+  {
+   "label": "",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "__",
+   "utf8_allowed": true,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "__",
+   "want_error": true
+  },
+  {
+   "label": "__",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": false,
+   "want": "",
+   "want_error": true
+  },
+  {
+   "label": "__",
+   "utf8_allowed": false,
+   "underscore_sanitization": false,
+   "preserve_multiple_underscores": true,
+   "want": "",
+   "want_error": true
+  }
+ ]
+}
