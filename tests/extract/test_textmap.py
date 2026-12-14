@@ -105,3 +105,11 @@ def test_literal_block_accepts_new_lines() -> None:
     (doc,) = compose_yaml(text)
     _, layer = decode_yaml_scalar(text, doc.value[0][1])
     assert encode([layer], "x\ny") == "x\n    y"
+
+
+def test_yaml_offsets_with_non_ascii_and_crlf() -> None:
+    text = "title: 'héllo 😀'\r\nexpr: |\r\n  sum(x)  # ünï\r\n  > 1\r\nz: plain ✓\r\n"
+    (doc,) = compose_yaml(text)
+    for _, node in doc.value:
+        value, layer = decode_yaml_scalar(text, node)
+        check_offsets(text, value, layer.offsets)

@@ -340,7 +340,7 @@ def scalar_value(node: ScalarNode) -> str:
 
 def compose_yaml(text: str) -> list[Node]:
     """Compose all YAML documents in `text` into node graphs (with positions)."""
-    yaml = YAML(typ="rt")
+    yaml = YAML(typ="safe", pure=False)  # libyaml when available; offsets are verified anyway
     return [doc for doc in yaml.compose_all(text) if doc is not None]
 
 

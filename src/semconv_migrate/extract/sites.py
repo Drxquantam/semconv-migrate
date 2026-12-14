@@ -429,8 +429,13 @@ def _get(value: Any, path: Path) -> Any:
     return value
 
 
+_MAY_HOLD_QUERIES = re.compile(r"""\bexpr\\?["']?\s*:|label_values\s*\(|query_result\s*\(""")
+
+
 def extract(file: str, text: str) -> list[Site]:
     """All query sites in one file's text. Raises ValueError for unparseable files."""
+    if not _MAY_HOLD_QUERIES.search(text):
+        return []
     c = _Collector(file)
     if file.lower().endswith(".json"):
         doc = json_doc(text)
