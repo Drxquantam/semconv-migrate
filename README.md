@@ -4,11 +4,9 @@
 
 <p align="center">
   <a href="https://github.com/Drxquantam/semconv-migrate"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Drxquantam/semconv-migrate?style=social"></a>
-  <!-- Uncomment after the first PyPI release:
   <a href="https://pypi.org/project/semconv-migrate/"><img alt="PyPI" src="https://img.shields.io/pypi/v/semconv-migrate?label=pypi%20package&color=2dd4bf"></a>
   <a href="https://pypi.org/project/semconv-migrate/"><img alt="Python versions" src="https://img.shields.io/pypi/pyversions/semconv-migrate"></a>
   <a href="https://pypistats.org/packages/semconv-migrate"><img alt="Downloads per month" src="https://img.shields.io/pypi/dm/semconv-migrate?label=downloads%2Fmonth"></a>
-  -->
   <a href="https://github.com/Drxquantam/semconv-migrate/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Drxquantam/semconv-migrate/ci.yml?branch=main&label=CI"></a>
   <a href="https://github.com/Drxquantam/semconv-migrate/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="100% offline" src="https://img.shields.io/badge/runs-100%25%20offline-818cf8">
