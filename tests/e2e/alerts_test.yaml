@@ -1,0 +1,54 @@
+# promtool unit tests for examples/before/alerts.yaml, written against the old conventions.
+# scripts/promtool_e2e.py translates them to the new conventions for the fixed rules.
+rule_files:
+  - alerts.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # 1 request/s, every request between 500 ms and 1000 ms: p99 ~ 995 ms.
+      - series: 'http_server_duration_milliseconds_bucket{http_method="GET",http_route="/api",le="500"}'
+        values: '0x30'
+      - series: 'http_server_duration_milliseconds_bucket{http_method="GET",http_route="/api",le="1000"}'
+        values: '0+60x30'
+      - series: 'http_server_duration_milliseconds_bucket{http_method="GET",http_route="/api",le="+Inf"}'
+        values: '0+60x30'
+      # 1/6 of requests fail with 500.
+      - series: 'http_server_duration_milliseconds_count{http_method="GET",http_route="/api",http_status_code="500"}'
+        values: '0+10x30'
+      - series: 'http_server_duration_milliseconds_count{http_method="GET",http_route="/api",http_status_code="200"}'
+        values: '0+50x30'
+      - series: 'db_client_connections_usage{pool_name="main",state="used"}'
+        values: '5x30'
+      - series: 'db_client_connections_usage{pool_name="main",state="idle"}'
+        values: '3x30'
+      - series: 'db_client_connections_max{pool_name="main"}'
+        values: '10x30'
+      - series: 'http_client_duration_milliseconds_count{net_peer_name="payments.internal",http_status_code="503"}'
+        values: '0+120x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighP99Latency
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              http_method: GET
+              http_route: /api
+            exp_annotations:
+              summary: "p99 latency for GET /api is high"
+      - eval_time: 20m
+        alertname: ServerErrors
+        exp_alerts:
+          - exp_labels:
+              http_route: /api
+      - eval_time: 20m
+        alertname: UpstreamCallsFailing
+        exp_alerts:
+          - exp_labels:
+              net_peer_name: payments.internal
+    promql_expr_test:
+      - expr: service:db_pool_utilisation:ratio
+        eval_time: 10m
+        exp_samples:
+          - labels: 'service:db_pool_utilisation:ratio{pool_name="main"}'
+            value: 0.5
