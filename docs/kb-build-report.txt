@@ -1,0 +1,7 @@
+Rows the migration-guide parser could not classify (not imported):
+docs/non-normative/k8s-migration.md:648: template attribute: | `k8s.pod.labels.<key>`                                                             | `k8s.pod.label.<key>`            |
+docs/non-normative/k8s-migration.md:649: template attribute: | `k8s.pod.annotations.<key>`                                                        | `k8s.pod.annotation.<key>`       |
+docs/non-normative/k8s-migration.md:650: template attribute: | `k8s.node.labels.<key>`                                                            | `k8s.node.label.<key>`           |
+docs/non-normative/k8s-migration.md:651: template attribute: | `k8s.node.annotations.<key>`                                                       | `k8s.node.annotation.<key>`      |
+docs/non-normative/k8s-migration.md:652: template attribute: | `k8s.namespace.labels.<key>`                                                       | `k8s.namespace.label.<key>`      |
+docs/non-normative/k8s-migration.md:653: template attribute: | `k8s.namespace.annotations.<key>`                                                  | `k8s.namespace.annotation.<key>` |
