@@ -1,0 +1,30 @@
+name: Missing rename
+description: A semantic-convention rename that semconv-migrate doesn't know about.
+labels: [rename-data]
+body:
+  - type: input
+    id: old
+    attributes:
+      label: Old name
+      placeholder: http.method
+    validations:
+      required: true
+  - type: input
+    id: new
+    attributes:
+      label: New name
+      placeholder: http.request.method
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Official source
+      description: Link to the semconv release, changelog or migration guide that documents this rename. Required, because we never add renames without a source.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Unit changes, value changes, or span-kind conditions.
