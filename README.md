@@ -19,34 +19,150 @@
   Fully offline: your configs never leave your machine.
 </p>
 
-> Status: pre-alpha. Commands are stubs; see `docs/decisions/` for design decisions so far.
+OpenTelemetry semantic conventions rename metrics and attributes between releases
+(`http.method` -> `http.request.method`, `http.server.duration` in **ms** ->
+`http.server.request.duration` in **seconds**). Nothing errors: dashboards silently show
+"No data" and alerts can never fire.
 
-OpenTelemetry semantic conventions rename attributes and metrics between releases
-(`http.method` -> `http.request.method`, `http.server.duration` in ms -> `http.server.request.duration`
-in seconds). Nothing errors: dashboards silently show "No data" and alerts can never fire.
-`semconv-migrate` scans the dashboard JSON and rule YAML in your repo, parses every PromQL
-expression, and proposes exact, evidence-backed fixes, including threshold scaling for
-unit changes.
+`semconv-migrate` scans the Grafana dashboards and Prometheus rules in your repository, parses
+every PromQL expression, and fixes what the renames broke:
+
+- **Metric and label renames**, translated to Prometheus names exactly as the OTLP endpoint
+  does (`http_server_duration_milliseconds_bucket` -> `http_server_request_duration_seconds_bucket`).
+- **Unit changes**: thresholds are rescaled (`> 500` ms becomes `> 0.5` s), and so are Grafana
+  panel units (`ms` -> `s`).
+- **Labels everywhere they appear**: matchers, `by`/`without`, `on`/`ignoring`, `label_replace`,
+  Grafana legends (`{{http_method}}`), template variables (`label_values(...)`) and alert
+  templates (`{{ $labels.http_method }}`).
+- **Evidence on every finding**: the semantic-conventions release, file and line that
+  documents the rename.
+- **Confidence levels**: `safe` (pure rename), `needs_review` (units or thresholds change),
+  `manual` (no one-to-one replacement, e.g. `net.peer.name` -> `server.address` *or*
+  `client.address`). Only `safe` changes are applied unless you ask for more.
+
+It runs fully offline (the rename data ships with the package), never touches application code,
+and verifies every rewrite before writing: the file must still parse and every changed query
+must parse identically with both its own parser and the reference
+[`promql-parser`](https://pypi.org/project/promql-parser/).
+
+## Example
+
+```console
+$ semconv-migrate fix --include-review --dry-run examples/before
+```
+
+```diff
+       - alert: HighP99Latency
+         expr: |
+           histogram_quantile(0.99,
+-            sum by (le, http_method, http_route) (
+-              rate(http_server_duration_milliseconds_bucket[5m])
++            sum by (le, http_request_method, http_route) (
++              rate(http_server_request_duration_seconds_bucket[5m])
+             )
+-          ) > 750
++          ) > 0.75
+         annotations:
+-          summary: "p99 latency for {{ $labels.http_method }} {{ $labels.http_route }} is high"
++          summary: "p99 latency for {{ $labels.http_request_method }} {{ $labels.http_route }} is high"
+```
+
+The full before/after pair is in [`examples/`](examples/). In CI, `promtool` checks that the
+fixed rules fire on new-convention data exactly as the original rules fire on old data
+([`scripts/promtool_e2e.py`](scripts/promtool_e2e.py)).
+
+## Install
+
+```
+pipx install semconv-migrate      # or: pip install semconv-migrate
+```
+
+Requires Python 3.12+.
+
+## Usage
+
+```
+semconv-migrate scan [PATHS...] [--format text|json|sarif|markdown] [-o FILE] [--fail-on safe|review|any]
+semconv-migrate fix  [PATHS...] [--include-review] [--transition] [--dry-run]
+semconv-migrate explain FINDING_ID [PATHS...]
+semconv-migrate kb info
+semconv-migrate kb build --semconv-repo PATH --out FILE
+```
+
+- `scan` exits `0` when clean, `1` when there are findings at or above `--fail-on`, and `2` on
+  errors.
+- `fix` applies `safe` changes; `--include-review` also applies unit and threshold changes.
+  Running it twice changes nothing.
+- `--transition` rewrites each affected query as `(old) or (new)`, so dashboards and alerts keep
+  working while some services still emit the old names.
+- `explain` prints a finding (ids are in JSON and SARIF output) with its evidence links.
+
+It finds queries in Grafana dashboard JSON (including nested rows and library panels), Grafana
+dashboards embedded in Kubernetes ConfigMaps and grafana-operator resources, Prometheus rule
+files, `PrometheusRule` resources and Grafana-managed alert rules. Non-Prometheus datasources
+(Loki, Tempo and so on) are skipped. Use `.semconv-migrate-ignore` (gitignore syntax) to exclude
+paths; `.gitignore` is honoured too.
+
+### GitHub Action
+
+```yaml
+- uses: Drxquantam/semconv-migrate@v0.1.0
+  with:
+    paths: dashboards rules
+    fail-on: review
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: semconv-migrate.sarif
+```
+
+The Markdown report is added to the job summary.
+
+### pre-commit
+
+```yaml
+- repo: https://github.com/Drxquantam/semconv-migrate
+  rev: v0.1.0
+  hooks:
+    - id: semconv-migrate        # report; or semconv-migrate-fix to apply safe fixes
+```
+
+## Where the rename data comes from
+
+[`src/semconv_migrate/data/kb.json`](src/semconv_migrate/data/kb.json) is built from the
+[semantic-conventions](https://github.com/open-telemetry/semantic-conventions) repository,
+releases v1.21.0 to v1.45.0: the deprecation entries in its model YAML and the tables in its
+migration guides. Nothing is written by hand. Rebuild it from a local clone with
+`semconv-migrate kb build`. Guide rows the builder cannot classify are listed in
+[`docs/kb-build-report.txt`](docs/kb-build-report.txt) rather than guessed.
+
+## Accuracy
+
+On 1,563 queries from seven public repositories (the OpenTelemetry demo at four releases,
+.NET Aspire samples, Grafana's intro-to-mltp, and kube-prometheus as a non-OpenTelemetry
+control), every query parsed, every fix verified, and the control produced no findings. See
+[`bench/`](bench/) for the method and numbers.
+
+## Limitations
+
+- Template attribute renames (`k8s.pod.labels.<key>` -> `k8s.pod.label.<key>`) are not applied yet.
+- Panel units are adjusted for `fieldConfig.defaults.unit` only, not for field overrides.
+- Dashboards generated by jsonnet or other code should be fixed at the source; this tool edits
+  the JSON and YAML files it finds.
+- Recording rules are fixed where they are defined; queries that use a recording rule's output
+  name are unaffected because that name does not change.
 
 For renames in application **source code**, see [Attrition](https://github.com/vignesh2027/attrition).
-
-## Planned CLI
-
-```
-semconv-migrate scan [PATH] [--json|--sarif] [--fail-on safe|review|any]
-semconv-migrate fix [PATH] [--include-review] [--transition] [--dry-run]
-semconv-migrate explain FINDING_ID
-semconv-migrate kb info
-semconv-migrate kb build
-```
 
 ## Development
 
 ```
 uv sync
 uv run pytest
-uv run ruff check . && uv run mypy
+uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
+
+Design decisions are recorded in [`docs/decisions/`](docs/decisions/).
 
 ## Contributing
 
@@ -54,4 +170,4 @@ Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) before openin
 and please follow our [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately
 (see [SECURITY.md](SECURITY.md)).
 
-Licence: Apache-2.0.
+Licence: Apache-2.0. See [NOTICE](NOTICE) for the projects this one builds on.

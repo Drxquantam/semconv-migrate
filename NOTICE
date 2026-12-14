@@ -3,6 +3,16 @@ Copyright 2026 semconv-migrate contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Third-party attributions are listed below as reused material is added.
-(Planned: rename data and build scripts derived from Attrition, MIT licence,
-https://github.com/vignesh2027/attrition. The full MIT notice will be reproduced here.)
+This product includes software and data derived from the following projects, both licensed
+under the Apache License, Version 2.0:
+
+- prometheus/otlptranslator (https://github.com/prometheus/otlptranslator)
+  Copyright The Prometheus Authors.
+  src/semconv_migrate/translate/otlp.py is a Python port of its metric and label name
+  translation; tests/data/otlptranslator_cases.json is extracted from its test tables
+  (commit 4bbfd7babf90d6dd923909a8d5729bc5bbc6809c).
+
+- open-telemetry/semantic-conventions (https://github.com/open-telemetry/semantic-conventions)
+  Copyright The OpenTelemetry Authors.
+  src/semconv_migrate/data/kb.json is built from its model YAML files and migration guides,
+  releases v1.21.0 to v1.45.0. Every entry links to the release, file and line it came from.

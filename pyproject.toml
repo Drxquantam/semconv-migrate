@@ -1,6 +1,6 @@
 [project]
 name = "semconv-migrate"
-version = "0.0.1"
+version = "0.1.0"
 description = "Find and fix Grafana dashboards and Prometheus alerts broken by OpenTelemetry semantic-convention renames. Fully offline."
 readme = "README.md"
 license = "Apache-2.0"
@@ -8,7 +8,8 @@ license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 keywords = ["opentelemetry", "semconv", "prometheus", "promql", "grafana", "migration"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: System Administrators",
     "Environment :: Console",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -24,6 +25,11 @@ dependencies = [
     "pathspec>=0.12",
     "ruamel-yaml-clib>=0.2.12 ; platform_python_implementation == 'CPython'",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Drxquantam/semconv-migrate"
+Issues = "https://github.com/Drxquantam/semconv-migrate/issues"
+Changelog = "https://github.com/Drxquantam/semconv-migrate/blob/main/CHANGELOG.md"
 
 [project.scripts]
 semconv-migrate = "semconv_migrate.cli:app"
