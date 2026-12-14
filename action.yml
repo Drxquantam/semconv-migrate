@@ -1,0 +1,62 @@
+name: semconv-migrate
+description: Find Grafana dashboards and Prometheus rules broken by OpenTelemetry semantic-convention renames.
+author: semconv-migrate contributors
+branding:
+  icon: git-pull-request
+  color: blue
+
+inputs:
+  paths:
+    description: Space-separated files or directories to scan.
+    default: "."
+  fail-on:
+    description: "Fail the step on findings at this level or above: safe, review or any."
+    default: review
+  sarif-file:
+    description: Where to write the SARIF report (upload it with github/codeql-action/upload-sarif).
+    default: semconv-migrate.sarif
+  summary:
+    description: Write a Markdown report to the job summary (true/false).
+    default: "true"
+  python-version:
+    description: Python version used to run the tool.
+    default: "3.12"
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report.
+    value: ${{ inputs.sarif-file }}
+  exit-code:
+    description: "0 clean, 1 findings, 2 errors."
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install semconv-migrate
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        SCAN_PATHS: ${{ inputs.paths }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+        SUMMARY: ${{ inputs.summary }}
+      run: |
+        set +e
+        read -r -a paths <<< "$SCAN_PATHS"
+        semconv-migrate scan "${paths[@]}" --format sarif --output "$SARIF_FILE"
+        if [ "$SUMMARY" = "true" ]; then
+          semconv-migrate scan "${paths[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        fi
+        semconv-migrate scan "${paths[@]}" --fail-on "$FAIL_ON"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit $code

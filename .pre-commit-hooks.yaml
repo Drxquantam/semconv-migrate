@@ -1,0 +1,15 @@
+- id: semconv-migrate
+  name: semconv-migrate scan
+  description: Report Grafana dashboards and Prometheus rules affected by OpenTelemetry renames.
+  entry: semconv-migrate scan --fail-on review
+  language: python
+  files: \.(json|ya?ml)$
+  require_serial: true
+
+- id: semconv-migrate-fix
+  name: semconv-migrate fix
+  description: Apply safe OpenTelemetry rename fixes to dashboards and rules.
+  entry: semconv-migrate fix
+  language: python
+  files: \.(json|ya?ml)$
+  require_serial: true

@@ -26,3 +26,31 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest --cov --cov-report=term-missing
+
+  e2e:
+    name: promtool end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: docker pull prom/prometheus:v3.5.0
+      - run: uv run python scripts/promtool_e2e.py examples/before/alerts.yaml tests/e2e/alerts_test.yaml
+
+  action:
+    name: GitHub Action self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: scan
+        uses: ./
+        continue-on-error: true
+        with:
+          paths: examples/before
+          fail-on: review
+      - name: Findings are reported
+        run: |
+          test "${{ steps.scan.outputs.exit-code }}" = "1"
+          test -s semconv-migrate.sarif
