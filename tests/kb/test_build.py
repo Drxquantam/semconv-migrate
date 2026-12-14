@@ -1,0 +1,208 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from semconv_migrate.kb.build import (
+    build,
+    classify_deprecation,
+    classify_text,
+    parse_guide,
+    scan_registry,
+)
+from semconv_migrate.kb.models import Verdict
+
+
+@pytest.mark.parametrize(
+    ("text", "verdict", "targets"),
+    [
+        ("Replaced by `http.request.method`.", Verdict.RENAMED, ["http.request.method"]),
+        ("Replaced by `cpu.mode`", Verdict.RENAMED, ["cpu.mode"]),
+        ("Deprecated, use `url.full` instead.", Verdict.RENAMED, ["url.full"]),
+        ("Use `server.address` instead.", Verdict.RENAMED, ["server.address"]),
+        ("Split to `url.path` and `url.query.", Verdict.UNCLEAR, []),
+        ("Split to `network.transport` and `network.type`.", Verdict.SPLIT,
+         ["network.transport", "network.type"]),
+        ("Replaced by `server.address` on client spans and `client.address` on server spans.",
+         Verdict.CONDITIONAL, ["server.address", "client.address"]),
+        ("No replacement at this time.", Verdict.REMOVED, []),
+        ("Replaced by `db.client.connection.state` and something else.", Verdict.UNCLEAR,
+         ["db.client.connection.state"]),
+        ("Deprecated, no longer used.", Verdict.UNCLEAR, []),
+        ("Replaced by `rpc.server.call.duration` with unit `s`.", Verdict.RENAMED,
+         ["rpc.server.call.duration"]),
+        ("Replaced by `gen_ai.x`, which has moved to the [GenAI repo](https://x).",
+         Verdict.RENAMED, ["gen_ai.x"]),
+        ("Moved to the [OpenTelemetry GenAI semantic conventions repository](https://x).",
+         Verdict.MOVED, []),
+        ("Use `server.address` on the client side or `client.address` on the server side.",
+         Verdict.CONDITIONAL, ["server.address", "client.address"]),
+        ("Replaced by `a.b` and `c.d`.", Verdict.SPLIT, ["a.b", "c.d"]),
+        ("Replaced by `a.b` (string).", Verdict.RENAMED, ["a.b"]),
+    ],
+)  # fmt: skip
+def test_classify_text(text: str, verdict: Verdict, targets: list[str]) -> None:
+    d = classify_text(text)
+    assert d.verdict == verdict
+    assert d.targets == targets
+
+
+def test_structured_deprecation() -> None:
+    d = classify_deprecation({"reason": "renamed", "renamed_to": "http.request.method"}, "")
+    assert (d.verdict, d.targets) == (Verdict.RENAMED, ["http.request.method"])
+    assert classify_deprecation({"reason": "obsoleted"}, "").verdict == Verdict.REMOVED
+    d = classify_deprecation(
+        {"reason": "obsoleted", "note": "Split to `url.path` and `url.query`."}, ""
+    )
+    assert (d.verdict, d.targets) == (Verdict.SPLIT, ["url.path", "url.query"])
+    d = classify_deprecation({"reason": "uncategorized", "note": "Replaced by `a.b`."}, "")
+    assert (d.verdict, d.targets) == (Verdict.RENAMED, ["a.b"])
+
+
+def test_brief_used_when_only_stability_marks_deprecation() -> None:
+    d = classify_deprecation(None, "Deprecated, use `http.request.method` instead.")
+    assert d.targets == ["http.request.method"]
+
+
+def test_scan_registry_old_prefix_style() -> None:
+    yaml_text = """groups:
+  - id: attributes.http.deprecated
+    type: attribute_group
+    prefix: http
+    attributes:
+      - id: method
+        type: string
+        brief: 'Deprecated, use `http.request.method` instead.'
+        stability: deprecated
+  - id: metric.http.server.duration
+    type: metric
+    metric_name: http.server.duration
+    instrument: histogram
+    unit: "s"
+"""
+    rel = scan_registry("v1.21.0", {"model/deprecated/http.yaml": yaml_text})
+    d = rel.attributes["http.method"]
+    assert d.line == 6
+    assert d.deprecation is not None
+    assert d.deprecation.targets == ["http.request.method"]
+    m = rel.metrics["http.server.duration"]
+    assert (m.unit, m.instrument, m.line) == ("s", "histogram", 10)
+
+
+def test_scan_registry_structured_style() -> None:
+    yaml_text = """groups:
+  - id: registry.http.deprecated
+    type: attribute_group
+    attributes:
+      - id: http.method
+        type: string
+        deprecated:
+          reason: renamed
+          renamed_to: http.request.method
+"""
+    rel = scan_registry("v1.45.0", {"model/http/deprecated/registry-deprecated.yaml": yaml_text})
+    dep = rel.attributes["http.method"].deprecation
+    assert dep is not None
+    assert dep.verdict == Verdict.RENAMED
+
+
+GUIDE = """# Guide
+
+### HTTP server duration metric
+
+Metric changes:
+
+- **Name**: `http.server.duration` &rarr; `http.server.request.duration`
+- **Unit**: `ms` &rarr; `s`
+
+| Attribute change | Comments |
+| --- | --- |
+| `http.route` | No change |
+| `http.method` → `http.request.method` | |
+| New: `error.type` | |
+
+### K8s Deployment metrics
+
+| Old (Collector) | New |
+| --- | --- |
+| `k8s.deployment.desired` (type: `gauge`) | `k8s.deployment.pod.desired` (type: `updowncounter`) |
+| `k8s.resource_quota.{name,uid}` | `k8s.resourcequota.{name,uid}` |
+
+### `rpc.system.name` values
+
+| Change | PR |
+| --- | --- |
+| `apache_dubbo` &rarr; `dubbo` | #1 |
+"""
+
+
+def test_parse_guide_sections() -> None:
+    sections, skipped = parse_guide("docs/x-migration.md", GUIDE)
+    by_heading = {s.heading: s for s in sections}
+    http = by_heading["HTTP server duration metric"]
+    assert [(r.old, r.new, r.line) for r in http.name_rows] == [
+        (["http.server.duration"], ["http.server.request.duration"], 7)
+    ]
+    assert http.unit == ("ms", "s", 8)
+    assert [(r.old, r.new) for r in http.table_rows] == [(["http.method"], ["http.request.method"])]
+    k8s = by_heading["K8s Deployment metrics"]
+    row = k8s.table_rows[0]
+    assert (row.old, row.new, row.old_type, row.new_type) == (
+        ["k8s.deployment.desired"],
+        ["k8s.deployment.pod.desired"],
+        "gauge",
+        "updowncounter",
+    )
+    assert [(r.old, r.new) for r in k8s.table_rows[1:]] == [
+        (["k8s.resource_quota.name"], ["k8s.resourcequota.name"]),
+        (["k8s.resource_quota.uid"], ["k8s.resourcequota.uid"]),
+    ]
+    assert skipped == []
+    values = by_heading["`rpc.system.name` values"]
+    assert [(r.old, r.new) for r in values.table_rows] == [(["apache_dubbo"], ["dubbo"])]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        cwd=repo, check=True, capture_output=True,
+    )  # fmt: skip
+
+
+METRIC = """\
+groups:
+  - id: metric.{name}
+    type: metric
+    metric_name: {name}
+    brief: x
+    instrument: gauge
+    unit: "1"
+    stability: development
+{extra}"""
+
+
+def _release(repo: Path, tag: str, metrics: dict[str, str]) -> None:
+    model = repo / "model"
+    if model.exists():
+        shutil.rmtree(model)
+    model.mkdir()
+    for i, (name, extra) in enumerate(metrics.items()):
+        (model / f"m{i}.yaml").write_text(METRIC.format(name=name, extra=extra), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", tag)
+    _git(repo, "tag", tag)
+
+
+def test_build_ignores_renames_reverted_in_latest_release(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    repo = tmp_path / "semconv"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    dep = "    deprecated:\n      reason: renamed\n      renamed_to: {to}\n"
+    _release(repo, "v1.21.0", {"a.util": "", "b.util": dep.format(to="a.util")})
+    _release(repo, "v1.22.0", {"a.util": dep.format(to="b.util"), "b.util": ""})
+    kb, _ = build(repo)
+    assert [(r.old, r.new) for r in kb.renames] == [("a.util", ["b.util"])]
+    assert kb.renames[0].evidence[0].release == "v1.22.0"
