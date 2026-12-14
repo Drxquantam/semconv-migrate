@@ -80,6 +80,8 @@ _LABEL_VALUES = re.compile(
     r"^(?P<pre>\s*label_values\(\s*)(?P<sel>.+?)(?P<mid>\s*,\s*)(?P<label>[\w.]+)(?P<post>\s*\)\s*)$",
     re.S,
 )
+NOT_A_QUERY = "not a query"
+_NON_PROMQL_VARIABLE = re.compile(r"^\s*(?:label_names|metrics|label_values)\s*\(", re.S)
 _QUERY_RESULT = re.compile(r"^(?P<pre>\s*query_result\()(?P<q>.*)(?P<post>\)\s*)$", re.S)
 
 
@@ -115,7 +117,11 @@ def analyze_site(site: Site, index: KBIndex, options: Options) -> tuple[ExprResu
                 if mapped is not None:
                     out.append(mapped)
             return res, out
-    return ExprResult(expr=site.expr, error="not a query"), []
+        if not _NON_PROMQL_VARIABLE.match(site.expr):
+            res = analyze(site.expr, index, options)
+            if res.error is None:
+                return res, res.findings
+    return ExprResult(expr=site.expr, error=NOT_A_QUERY), []
 
 
 def _shift(f: Finding, delta: int) -> Finding:
@@ -311,7 +317,7 @@ def scan(
         try:
             fs = scan_file(path, display, index, options)
         except (ValueError, UnicodeDecodeError, RecursionError) as e:
-            if path.suffix.lower() == ".json" or "groups" in _peek(path) or "panels" in _peek(path):
+            if _may_hold_queries(path):
                 result.errors.append(FileError(file=display, error=str(e).splitlines()[0][:300]))
             continue
         except Exception as e:
@@ -323,6 +329,8 @@ def scan(
         scans.append(fs)
         for site, res, findings in fs.results:
             if site.kind in (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY):
+                if res.error == NOT_A_QUERY:
+                    continue
                 result.queries += 1
                 if res.error is not None:
                     result.queries_unparsed += 1
@@ -331,8 +339,10 @@ def scan(
     return result, scans
 
 
-def _peek(path: Path) -> str:
+def _may_hold_queries(path: Path) -> bool:
+    """Only files that look like dashboards or rules are worth an error when they don't parse."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")[:4096]
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return ""
+        return False
+    return re.search(r"""["']?expr["']?\s*:""", text) is not None

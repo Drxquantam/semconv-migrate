@@ -526,12 +526,22 @@ class _Analyzer:
                     pattern = re.compile(f"^(?:{m.value.value})$")
                 except re.error:
                     continue
-                hits = sorted(
-                    name
-                    for name, matches in self.index.series.items()
-                    if pattern.match(name)
-                    and any(x.otel_name in self.index.metric_renames for x in matches)
-                )
+                hits: list[str] = []
+                chains: list[Rename] = []
+                for name, matches in self.index.series.items():
+                    for x in matches:
+                        if x.otel_name not in self.index.metric_renames:
+                            continue
+                        new, chain = self._new_series(x)
+                        old_hit = pattern.match(name) is not None
+                        if new is None and not (old_hit and m.op == "=~"):
+                            continue
+                        if new is not None and (pattern.match(new) is not None) == old_hit:
+                            continue
+                        hits.append(name)
+                        chains.extend(r for r in chain if r not in chains)
+                        break
+                hits.sort()
                 if hits:
                     self.findings.append(
                         Finding(
@@ -540,11 +550,28 @@ class _Analyzer:
                             old=m.value.value,
                             start=m.value.start,
                             end=m.value.end,
-                            message=f"`__name__` regex `{m.value.value}` matches renamed metrics: "
+                            message=f"`__name__` regex `{m.value.value}` selects other series "
+                            "after these renames: "
                             + ", ".join(hits[:5])
                             + ("..." if len(hits) > 5 else ""),
+                            rename_ids=[r.id for r in chains[:10]],
+                            evidence=_evidence(chains[:10]),
                         )
                     )
+
+    def _new_series(self, x: SeriesMatch) -> tuple[str | None, list[Rename]]:
+        """Series name `x` becomes after renames (same strategy and suffix), if one-to-one."""
+        targets, chain = self.index.final_metric(x.otel_name)
+        if not chain or chain[-1].verdict != Verdict.RENAMED or len(targets) != 1:
+            return None, chain
+        variant = self.index.latest_variant(targets[0])
+        if variant is None:
+            return None, chain
+        try:
+            base = prometheus_name(targets[0], variant.unit, variant.instrument, x.strategy)
+        except TranslationError:
+            return None, chain
+        return base + x.suffix, chain
 
     # -- units and thresholds --------------------------------------------------------------
     def scale(self, node: ast.Node) -> Scale:

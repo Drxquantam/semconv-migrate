@@ -231,3 +231,8 @@ def test_format_number() -> None:
     assert format_number(0.1 * 0.001) == "0.0001"
     assert format_number(250 * 0.001) == "0.25"
     assert format_number(1024 * 1000.0) == "1024000"
+
+
+def test_name_regex_matching_old_and_new_names_is_fine(index: KBIndex) -> None:
+    assert analyze('{__name__=~"db_client_connection.*"}', index).findings == []
+    assert analyze('{__name__=~".+_bucket"}', index).findings == []
