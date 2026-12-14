@@ -408,6 +408,7 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
     for r in renames.values():
         if r.kind == RenameKind.METRIC:
             _fill_units(r, metrics)
+    _scope_short_attributes(renames, metrics, skipped)
 
     kb = KnowledgeBase(
         semconv_repository=REPO_URL, releases=releases, latest_release=latest,
@@ -416,6 +417,44 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
         renames=sorted(renames.values(), key=lambda r: r.id),
     )  # fmt: skip
     return kb, BuildReport(releases, len(kb.renames), skipped)
+
+
+def source_namespace(file: str) -> str | None:
+    """Namespace a source file is about: model/db/... -> db, docs/.../k8s-migration.md -> k8s."""
+    parts = file.split("/")
+    if parts[0] == "model" and len(parts) > 2:
+        return parts[1]
+    name = parts[-1]
+    if name.endswith("-migration.md"):
+        return name.removesuffix("-migration.md").split("-")[0]
+    return None
+
+
+def _scope_short_attributes(
+    renames: dict[tuple[RenameKind, str], Rename],
+    metrics: dict[str, list[MetricVariant]],
+    skipped: list[str],
+) -> None:
+    """Un-namespaced attribute names (`state`, `direction`) are generic: limit each rename to
+    metrics of the namespace its source describes, never apply it to every metric."""
+    names = set(metrics)
+    for r in renames.values():
+        if r.kind == RenameKind.METRIC:
+            names.add(r.old)
+            names.update(r.new)
+    for key, r in list(renames.items()):
+        if r.kind != RenameKind.ATTRIBUTE or r.scope_metrics or "." in r.old:
+            continue
+        ns = source_namespace(r.evidence[0].file) if r.evidence else None
+        scope = sorted(n for n in names if ns and n.startswith(f"{ns}."))
+        del renames[key]
+        if not scope:
+            where = f"{r.evidence[0].file}:{r.evidence[0].line}: " if r.evidence else ""
+            skipped.append(f"{where}unscoped short name `{r.old}`")
+            continue
+        r.id = f"attribute:{r.old}@{ns}"
+        r.scope_metrics = scope
+        renames[(RenameKind.ATTRIBUTE, r.id)] = r
 
 
 def _guide_evidence(release: str, row: GuideRow) -> Evidence:

@@ -10,6 +10,7 @@ from semconv_migrate.kb.build import (
     classify_text,
     parse_guide,
     scan_registry,
+    source_namespace,
 )
 from semconv_migrate.kb.models import Verdict
 
@@ -206,3 +207,62 @@ def test_build_ignores_renames_reverted_in_latest_release(tmp_path: Path) -> Non
     kb, _ = build(repo)
     assert [(r.old, r.new) for r in kb.renames] == [("a.util", ["b.util"])]
     assert kb.renames[0].evidence[0].release == "v1.22.0"
+
+
+@pytest.mark.parametrize(
+    ("file", "ns"),
+    [
+        ("model/db/deprecated/registry-deprecated.yaml", "db"),
+        ("docs/non-normative/k8s-migration.md", "k8s"),
+        ("docs/non-normative/http-migration.md", "http"),
+        ("README.md", None),
+    ],
+)
+def test_source_namespace(file: str, ns: str | None) -> None:
+    assert source_namespace(file) == ns
+
+
+ATTR = """\
+groups:
+  - id: registry.db.deprecated
+    type: attribute_group
+    brief: x
+    attributes:
+      - id: state
+        type: string
+        brief: x
+        stability: development
+{extra}"""
+
+
+def test_build_scopes_generic_attribute_names_to_their_namespace(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    repo = tmp_path / "semconv"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    for tag, extra in (
+        ("v1.21.0", ""),
+        ("v1.22.0", "        deprecated:\n          reason: renamed\n"
+                    "          renamed_to: db.client.connection.state\n"),
+    ):  # fmt: skip
+        model = repo / "model"
+        if model.exists():
+            shutil.rmtree(model)
+        (model / "db").mkdir(parents=True)
+        (model / "system").mkdir()
+        attr = ATTR.format(extra=extra)
+        (model / "db" / "registry.yaml").write_text(attr, encoding="utf-8")
+        (model / "db" / "metrics.yaml").write_text(
+            METRIC.format(name="db.client.connection.count", extra=""), encoding="utf-8"
+        )
+        (model / "system" / "metrics.yaml").write_text(
+            METRIC.format(name="system.cpu.time", extra=""), encoding="utf-8"
+        )
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", tag)
+        _git(repo, "tag", tag)
+    kb, _ = build(repo)
+    (state,) = [r for r in kb.renames if r.old == "state"]
+    assert state.scope_metrics == ["db.client.connection.count"]
+    assert state.id == "attribute:state@db"
