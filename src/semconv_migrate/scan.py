@@ -310,7 +310,7 @@ def scan(
 ) -> tuple[ScanResult, list[FileScan]]:
     """Scan files under `paths`."""
     options = options or Options()
-    result = ScanResult(kb_release=index.kb.latest_release)
+    result = ScanResult(kb_release=index.label)
     scans: list[FileScan] = []
     for path, display in discover(paths):
         result.files_scanned += 1

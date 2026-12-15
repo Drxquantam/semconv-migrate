@@ -1,8 +1,9 @@
-"""Build the rename knowledge base from a local clone of open-telemetry/semantic-conventions.
+"""Build the rename knowledge base from a local clone of semantic-conventions, or of an
+internal registry written in the same YAML format.
 
-Reads the registry YAML of every tagged release (v1.21.0 and later) and the non-normative
-migration guides of the latest release. Every fact records the release, file and line it
-came from. Rows the parser cannot classify are reported, never guessed.
+Reads the registry YAML of every tagged release (v1.21.0 and later for upstream) and the
+non-normative migration guides of the latest release. Every fact records the release, file and
+line it came from. Rows the parser cannot classify are reported, never guessed.
 """
 
 from __future__ import annotations
@@ -32,29 +33,72 @@ from semconv_migrate.kb.models import (
 
 REPO_URL = "https://github.com/open-telemetry/semantic-conventions"
 MIN_RELEASE = (1, 21, 0)
-_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)$")
 INSTRUMENTS = {"counter", "updowncounter", "gauge", "histogram"}
 
 
-def _version(tag: str) -> tuple[int, int, int]:
-    m = _TAG_RE.match(tag)
-    assert m is not None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+@dataclass(frozen=True)
+class BuildConfig:
+    """Where the registry lives in the repository and how its releases are tagged.
+
+    The defaults describe open-telemetry/semantic-conventions. For an internal registry, set
+    `since=None` to read every tagged release (or the current commit when there are no tags) and
+    `repo_url` to where evidence links should point (None: no links).
+    """
+
+    model_dir: str = "model"
+    tag_glob: str = "v*"
+    since: tuple[int, int, int] | None = MIN_RELEASE
+    repo_url: str | None = REPO_URL
+    name: str = ""
 
 
-def _url(release: str, file: str, line: int) -> str:
-    return f"{REPO_URL}/blob/{release}/{file}#L{line}"
+def _version(tag: str) -> tuple[int, int, int] | None:
+    m = _VERSION_RE.search(tag)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def _url(base: str | None, release: str, file: str, line: int) -> str:
+    return f"{base}/blob/{release}/{file}#L{line}" if base else ""
 
 
 def _git(repo: Path, *args: str) -> bytes:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True).stdout
 
 
-def list_releases(repo: Path) -> list[str]:
-    """Release tags at or after MIN_RELEASE, oldest first."""
-    tags = _git(repo, "tag", "--list", "v*").decode().split()
-    return sorted((t for t in tags if _TAG_RE.match(t) and _version(t) >= MIN_RELEASE),
-                  key=_version)  # fmt: skip
+def list_releases(repo: Path, config: BuildConfig | None = None) -> list[str]:
+    """Release tags matching the config, oldest first."""
+    config = config or BuildConfig()
+    tags = _git(repo, "tag", "--list", config.tag_glob).decode().split()
+    versioned = [(v, t) for t in tags if (v := _version(t)) is not None]
+    if config.since is not None:
+        versioned = [(v, t) for v, t in versioned if v >= config.since]
+    return [t for _v, t in sorted(versioned)]
+
+
+_SCP_REMOTE = re.compile(r"^[\w.-]+@([\w.-]+):(?!//)(.+)$")
+
+
+def normalize_remote(remote: str) -> str | None:
+    """Web URL of a git remote (scp-style, ssh:// or https://), without credentials or `.git`."""
+    remote = remote.strip()
+    m = _SCP_REMOTE.match(remote)
+    if m:
+        host, path = m.group(1), m.group(2)
+    else:
+        m2 = re.match(r"^(?:https?|ssh|git)://(?:[^@/]+@)?([^/:]+)(?::\d+)?/(.+)$", remote)
+        if not m2:
+            return None
+        host, path = m2.group(1), m2.group(2)
+    path = path.strip("/").removesuffix(".git")
+    return f"https://{host}/{path}" if path else None
+
+
+def origin_url(repo: Path) -> str | None:
+    try:
+        return normalize_remote(_git(repo, "remote", "get-url", "origin").decode())
+    except subprocess.CalledProcessError:
+        return None
 
 
 def read_files(repo: Path, tag: str, paths: Iterable[str]) -> dict[str, str]:
@@ -327,15 +371,26 @@ def _instrument_from_guide(t: str | None) -> str | None:
     return t if t in INSTRUMENTS else None
 
 
-def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
-    """Build the knowledge base from a semantic-conventions clone with release tags."""
-    releases = list_releases(repo)
-    if not releases:
-        raise ValueError(f"no release tags >= v{'.'.join(map(str, MIN_RELEASE))} in {repo}")
+def build(repo: Path, config: BuildConfig | None = None) -> tuple[KnowledgeBase, BuildReport]:
+    """Build the knowledge base from a registry repository with release tags."""
+    config = config or BuildConfig()
+    base = config.repo_url
+    releases = list_releases(repo, config)
+    if releases:
+        refs = releases
+        commit = _git(repo, "rev-list", "-n", "1", releases[-1]).decode().strip()
+    elif config.since is None:
+        commit = _git(repo, "rev-parse", "HEAD").decode().strip()
+        releases, refs = [commit[:12]], [commit]
+    else:
+        since = ".".join(map(str, config.since))
+        raise ValueError(f"no release tags matching {config.tag_glob} >= {since} in {repo}")
     latest = releases[-1]
-    commit = _git(repo, "rev-list", "-n", "1", latest).decode().strip()
 
-    scanned = [scan_registry(tag, read_files(repo, tag, ["model"])) for tag in releases]
+    scanned = [
+        scan_registry(tag, read_files(repo, ref, [config.model_dir]))
+        for tag, ref in zip(releases, refs, strict=True)
+    ]
 
     metrics: dict[str, list[MetricVariant]] = {}
     attributes: dict[str, AttributeInfo] = {}
@@ -346,14 +401,14 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
                 variants[-1].last_release = rel.tag
                 variants[-1].evidence = Evidence(
                     source=Source.REGISTRY, release=rel.tag, file=d.file, line=d.line,
-                    url=_url(rel.tag, d.file, d.line), text=f"unit: {d.unit}",
+                    url=_url(base, rel.tag, d.file, d.line), text=f"unit: {d.unit}",
                 )  # fmt: skip
             else:
                 variants.append(MetricVariant(
                     unit=d.unit, instrument=d.instrument, first_release=rel.tag,
                     last_release=rel.tag,
                     evidence=Evidence(source=Source.REGISTRY, release=rel.tag, file=d.file,
-                                      line=d.line, url=_url(rel.tag, d.file, d.line),
+                                      line=d.line, url=_url(base, rel.tag, d.file, d.line),
                                       text=f"unit: {d.unit}"),
                 ))  # fmt: skip
         for key in rel.attributes:
@@ -375,7 +430,7 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
         tag, d = dep_defs[-1]
         assert d.deprecation is not None
         ev = Evidence(source=Source.REGISTRY, release=tag, file=d.file, line=d.line,
-                      url=_url(tag, d.file, d.line), text=d.deprecation.note)  # fmt: skip
+                      url=_url(base, tag, d.file, d.line), text=d.deprecation.note)  # fmt: skip
         renames[(kind, name)] = Rename(
             id=f"{kind.value}:{name}", kind=kind, old=name, new=d.deprecation.targets,
             verdict=d.deprecation.verdict, deprecated_in=dep_defs[0][0], note=d.deprecation.note,
@@ -395,7 +450,7 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
         registry_rename(RenameKind.METRIC, name, defs)
 
     guide_files = {
-        p: t for p, t in read_files(repo, latest, ["docs/non-normative"]).items()
+        p: t for p, t in read_files(repo, refs[-1], ["docs/non-normative"]).items()
         if p.endswith("-migration.md")
     }  # fmt: skip
     skipped: list[str] = []
@@ -403,15 +458,15 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
         sections, sk = parse_guide(path, text)
         skipped.extend(sk)
         for sec in sections:
-            _apply_section(sec, latest, metrics, attributes, renames, skipped)
+            _apply_section(sec, latest, base, metrics, attributes, renames, skipped)
 
     for r in renames.values():
         if r.kind == RenameKind.METRIC:
             _fill_units(r, metrics)
-    _scope_short_attributes(renames, metrics, skipped)
+    _scope_short_attributes(renames, metrics, skipped, config.model_dir)
 
     kb = KnowledgeBase(
-        semconv_repository=REPO_URL, releases=releases, latest_release=latest,
+        name=config.name, semconv_repository=base or "", releases=releases, latest_release=latest,
         latest_commit=commit, metrics=dict(sorted(metrics.items())),
         attributes=dict(sorted(attributes.items())),
         renames=sorted(renames.values(), key=lambda r: r.id),
@@ -419,11 +474,12 @@ def build(repo: Path) -> tuple[KnowledgeBase, BuildReport]:
     return kb, BuildReport(releases, len(kb.renames), skipped)
 
 
-def source_namespace(file: str) -> str | None:
+def source_namespace(file: str, model_dir: str = "model") -> str | None:
     """Namespace a source file is about: model/db/... -> db, docs/.../k8s-migration.md -> k8s."""
+    prefix = model_dir.strip("/").split("/")
     parts = file.split("/")
-    if parts[0] == "model" and len(parts) > 2:
-        return parts[1]
+    if parts[: len(prefix)] == prefix and len(parts) > len(prefix) + 1:
+        return parts[len(prefix)]
     name = parts[-1]
     if name.endswith("-migration.md"):
         return name.removesuffix("-migration.md").split("-")[0]
@@ -434,6 +490,7 @@ def _scope_short_attributes(
     renames: dict[tuple[RenameKind, str], Rename],
     metrics: dict[str, list[MetricVariant]],
     skipped: list[str],
+    model_dir: str = "model",
 ) -> None:
     """Un-namespaced attribute names (`state`, `direction`) are generic: limit each rename to
     metrics of the namespace its source describes, never apply it to every metric."""
@@ -445,7 +502,7 @@ def _scope_short_attributes(
     for key, r in list(renames.items()):
         if r.kind != RenameKind.ATTRIBUTE or r.scope_metrics or "." in r.old:
             continue
-        ns = source_namespace(r.evidence[0].file) if r.evidence else None
+        ns = source_namespace(r.evidence[0].file, model_dir) if r.evidence else None
         scope = sorted(n for n in names if ns and n.startswith(f"{ns}."))
         del renames[key]
         if not scope:
@@ -457,14 +514,15 @@ def _scope_short_attributes(
         renames[(RenameKind.ATTRIBUTE, r.id)] = r
 
 
-def _guide_evidence(release: str, row: GuideRow) -> Evidence:
+def _guide_evidence(release: str, base: str | None, row: GuideRow) -> Evidence:
     return Evidence(source=Source.MIGRATION_GUIDE, release=release, file=row.file, line=row.line,
-                    url=_url(release, row.file, row.line), text=row.text)  # fmt: skip
+                    url=_url(base, release, row.file, row.line), text=row.text)  # fmt: skip
 
 
 def _apply_section(
     sec: GuideSection,
     release: str,
+    base: str | None,
     metrics: dict[str, list[MetricVariant]],
     attributes: dict[str, AttributeInfo],
     renames: dict[tuple[RenameKind, str], Rename],
@@ -491,7 +549,7 @@ def _apply_section(
             renames[key] = Rename(
                 id=f"attribute_value:{attr}={row.old[0]}", kind=RenameKind.ATTRIBUTE_VALUE,
                 old=row.old[0], new=row.new, verdict=Verdict.RENAMED, attribute=attr,
-                evidence=[_guide_evidence(release, row)],
+                evidence=[_guide_evidence(release, base, row)],
             )  # fmt: skip
         return
 
@@ -499,7 +557,7 @@ def _apply_section(
     for row in metric_rows:
         old = row.old[0]
         verdict = Verdict.RENAMED if len(row.new) == 1 else Verdict.SPLIT
-        ev = _guide_evidence(release, row)
+        ev = _guide_evidence(release, base, row)
         key = (RenameKind.METRIC, old)
         existing = renames.get(key)
         if existing is not None:
@@ -519,8 +577,8 @@ def _apply_section(
         if sec.unit is not None:
             r.old_unit, r.new_unit = sec.unit[0], sec.unit[1]
             unit_row = GuideRow(row.file, sec.unit[2], sec.heading, [], [], text="Unit change")
-            r.evidence.append(_guide_evidence(release, unit_row))
-            _add_guide_unit_variant(old, sec.unit[0], r, metrics, release, unit_row)
+            r.evidence.append(_guide_evidence(release, base, unit_row))
+            _add_guide_unit_variant(old, sec.unit[0], r, metrics, release, base, unit_row)
         scope.extend([old, *row.new])
 
     for row in attr_rows:
@@ -535,7 +593,7 @@ def _apply_section(
         verdict = Verdict.RENAMED if len(row.new) == 1 else Verdict.SPLIT
         if " and " in row.text.split("|")[1] and len(row.new) > 1:
             verdict = Verdict.SPLIT
-        ev = _guide_evidence(release, row)
+        ev = _guide_evidence(release, base, row)
         if scope:
             key = (RenameKind.ATTRIBUTE, f"{old}@{','.join(sorted(set(scope)))}")
             renames[key] = Rename(
@@ -554,7 +612,7 @@ def _apply_section(
 
 def _add_guide_unit_variant(
     name: str, unit: str, r: Rename, metrics: dict[str, list[MetricVariant]], release: str,
-    row: GuideRow,
+    base: str | None, row: GuideRow,
 ) -> None:  # fmt: skip
     variants = metrics.setdefault(name, [])
     if any(v.unit == unit for v in variants):
@@ -564,7 +622,7 @@ def _add_guide_unit_variant(
         unit=unit, instrument=instrument, first_release="pre-" + (variants[0].first_release
                                                                   if variants else release),
         last_release="pre-" + (variants[0].first_release if variants else release),
-        evidence=_guide_evidence(release, row),
+        evidence=_guide_evidence(release, base, row),
     ))  # fmt: skip
 
 

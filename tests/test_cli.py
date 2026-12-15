@@ -190,3 +190,59 @@ def test_fix_leaves_queries_with_manual_findings_unchanged(tmp_path: Path, kb_fi
     assert "rpc_server_duration_milliseconds_count" in out
     assert "db_client_connection_count" in out
     assert "Left 1 query unchanged" in res.output
+
+
+def test_scan_with_extra_kb_finds_internal_and_upstream_renames(
+    tmp_path: Path, kb_file: Path
+) -> None:
+    from tests.kb.test_merge import acme_kb
+
+    extra = tmp_path / "acme-kb.json"
+    extra.write_text(acme_kb().model_dump_json(), encoding="utf-8")
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "groups:\n  - name: g\n    rules:\n"
+        "      - alert: Slow\n"
+        "        expr: histogram_quantile(0.9, sum by (le) "
+        "(rate(acme_checkout_duration_seconds_bucket[5m]))) > 2\n"
+        "      - alert: Pool\n"
+        "        expr: sum(db_client_connections_usage) > 1\n",
+        encoding="utf-8",
+    )
+    res = runner.invoke(
+        app, ["scan", str(rules), "--kb", str(kb_file), "--extra-kb", str(extra), "--json"]
+    )
+    assert res.exit_code == EXIT_FINDINGS, res.output
+    data = json.loads(res.output)
+    news = {f["new"] for f in data["findings"]}
+    assert "acme_checkout_request_duration_seconds_bucket" in news
+    assert "db_client_connection_count" in news
+    assert data["kb_release"] == "v1.0.0 + acme 2.0.0"
+
+
+def test_kb_build_custom_registry_cli(tmp_path: Path) -> None:
+    import shutil
+
+    from tests.kb.test_build import ACME, ACME_DEP, _git
+
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    repo = tmp_path / "conv"
+    (repo / "model").mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / "model" / "checkout.yaml").write_text(ACME.format(extra=ACME_DEP), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "x")
+    _git(repo, "tag", "conventions-2.0.0")
+    _git(repo, "remote", "add", "origin", "git@github.com:acme/conventions.git")
+    out = tmp_path / "acme.json"
+    res = runner.invoke(
+        app, ["kb", "build", "--registry", str(repo), "--name", "acme", "--out", str(out)]
+    )
+    assert res.exit_code == EXIT_CLEAN, res.output
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["name"] == "acme"
+    assert data["semconv_repository"] == "https://github.com/acme/conventions"
+    assert [r["old"] for r in data["renames"]] == ["acme.checkout.duration"]
+    res = runner.invoke(app, ["kb", "info", "--extra-kb", str(out)])
+    assert "acme conventions-2.0.0" in res.output

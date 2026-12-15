@@ -5,9 +5,11 @@ from pathlib import Path
 import pytest
 
 from semconv_migrate.kb.build import (
+    BuildConfig,
     build,
     classify_deprecation,
     classify_text,
+    normalize_remote,
     parse_guide,
     scan_registry,
     source_namespace,
@@ -266,3 +268,104 @@ def test_build_scopes_generic_attribute_names_to_their_namespace(tmp_path: Path)
     (state,) = [r for r in kb.renames if r.old == "state"]
     assert state.scope_metrics == ["db.client.connection.count"]
     assert state.id == "attribute:state@db"
+
+
+ACME = """\
+groups:
+  - id: metric.acme.checkout.duration
+    type: metric
+    metric_name: acme.checkout.duration
+    brief: x
+    instrument: histogram
+    unit: s
+    stability: development
+{extra}  - id: metric.acme.checkout.request.duration
+    type: metric
+    metric_name: acme.checkout.request.duration
+    brief: x
+    instrument: histogram
+    unit: s
+    stability: development
+"""
+ACME_DEP = (
+    "    deprecated:\n      reason: renamed\n      renamed_to: acme.checkout.request.duration\n"
+)
+
+
+def _acme_release(repo: Path, tag: str | None, extra: str) -> None:
+    model = repo / "semconv"
+    model.mkdir(exist_ok=True)
+    (model / "checkout.yaml").write_text(ACME.format(extra=extra), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", tag or "change")
+    if tag:
+        _git(repo, "tag", tag)
+
+
+@pytest.fixture
+def acme_repo(tmp_path: Path) -> Path:
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    repo = tmp_path / "acme-conventions"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    return repo
+
+
+def test_build_custom_registry_with_own_tags_and_layout(acme_repo: Path) -> None:
+    _acme_release(acme_repo, "conventions-0.9.0", "")
+    _acme_release(acme_repo, "conventions-1.0.0", ACME_DEP)
+    _git(acme_repo, "tag", "unrelated")
+    config = BuildConfig(
+        model_dir="semconv", tag_glob="conventions-*", since=None,
+        repo_url="https://git.example.com/acme/conventions", name="acme",
+    )  # fmt: skip
+    kb, report = build(acme_repo, config)
+    assert report.releases == ["conventions-0.9.0", "conventions-1.0.0"]
+    assert kb.name == "acme"
+    assert kb.latest_release == "conventions-1.0.0"
+    (r,) = kb.renames
+    assert (r.old, r.new, r.deprecated_in) == (
+        "acme.checkout.duration", ["acme.checkout.request.duration"], "conventions-1.0.0",
+    )  # fmt: skip
+    ev = r.evidence[0]
+    assert ev.file == "semconv/checkout.yaml"
+    assert ev.url == (
+        f"https://git.example.com/acme/conventions/blob/conventions-1.0.0/semconv/checkout.yaml#L{ev.line}"
+    )
+
+
+def test_build_custom_registry_without_tags_uses_head(acme_repo: Path) -> None:
+    _acme_release(acme_repo, None, ACME_DEP)
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=acme_repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    kb, report = build(acme_repo, BuildConfig(model_dir="semconv", since=None, repo_url=None))
+    assert report.releases == [head[:12]]
+    assert kb.latest_commit == head
+    assert [r.old for r in kb.renames] == ["acme.checkout.duration"]
+    assert kb.renames[0].evidence[0].url == ""
+
+
+def test_build_upstream_still_requires_release_tags(acme_repo: Path) -> None:
+    _acme_release(acme_repo, None, ACME_DEP)
+    with pytest.raises(ValueError, match="no release tags"):
+        build(acme_repo)
+
+
+@pytest.mark.parametrize(
+    ("remote", "url"),
+    [
+        ("git@github.com:acme/conventions.git", "https://github.com/acme/conventions"),
+        ("https://github.com/acme/conventions.git", "https://github.com/acme/conventions"),
+        (
+            "https://user:secret@gitlab.example.com/acme/conv",
+            "https://gitlab.example.com/acme/conv",
+        ),
+        ("ssh://git@git.example.com:2222/acme/conv.git", "https://git.example.com/acme/conv"),
+        ("/srv/git/conv", None),
+        ("", None),
+    ],
+)
+def test_normalize_remote(remote: str, url: str | None) -> None:
+    assert normalize_remote(remote) == url

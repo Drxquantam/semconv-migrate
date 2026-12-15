@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Internal semantic conventions: `kb build --registry PATH` builds a knowledge base from any git
+  repository in semconv YAML format (own tag names, `--model-dir`, current commit when untagged,
+  evidence links to its `origin` remote). `--extra-kb FILE` on `scan`, `fix`, `explain` and
+  `kb info`, and the Action's `extra-kb` input, add it to the bundled data.
+
 ## 0.1.1
 
 - Fix: constants that convert units (`x / 1000`, `x * 0.001`) are rescaled so the query keeps

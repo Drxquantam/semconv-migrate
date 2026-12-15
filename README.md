@@ -85,7 +85,11 @@ semconv-migrate fix  [PATHS...] [--include-review] [--transition] [--dry-run]
 semconv-migrate explain FINDING_ID [PATHS...]
 semconv-migrate kb info
 semconv-migrate kb build --semconv-repo PATH --out FILE
+semconv-migrate kb build --registry PATH --out FILE [--model-dir DIR] [--tags GLOB] [--name NAME]
 ```
+
+`scan`, `fix`, `explain` and `kb info` accept `--extra-kb FILE` (repeatable) to add an internal
+registry to the bundled data.
 
 - `scan` exits `0` when clean, `1` when there are findings at or above `--fail-on`, and `2` on
   errors.
@@ -104,10 +108,11 @@ paths; `.gitignore` is honoured too.
 ### GitHub Action
 
 ```yaml
-- uses: Drxquantam/semconv-migrate@v0.1.1
+- uses: Drxquantam/semconv-migrate@v0.2.0
   with:
     paths: dashboards rules
     fail-on: review
+    # extra-kb: acme-kb.json   # optional: internal registries, space-separated
 - uses: github/codeql-action/upload-sarif@v3
   if: always()
   with:
@@ -120,9 +125,115 @@ The Markdown report is added to the job summary.
 
 ```yaml
 - repo: https://github.com/Drxquantam/semconv-migrate
-  rev: v0.1.1
+  rev: v0.2.0
   hooks:
     - id: semconv-migrate        # report; or semconv-migrate-fix to apply safe fixes
+```
+
+### Internal semantic conventions
+
+Many teams define their own attributes and metrics (`acme.tenant.id`,
+`acme.checkout.duration`) in a registry next to the OpenTelemetry ones. Renames there break
+dashboards and alerts in the same silent way. semconv-migrate can check them too, together with
+the upstream renames. (Needs semconv-migrate 0.2.0 or later.)
+
+**1. Mark renames in your registry YAML.** The registry must use the semantic-conventions
+format (the one [Weaver](https://github.com/open-telemetry/weaver) reads), live in a git
+repository, and keep the old name with a `deprecated:` entry instead of deleting it:
+
+```yaml
+groups:
+  - id: metric.acme.checkout.latency
+    type: metric
+    metric_name: acme.checkout.latency
+    brief: Checkout latency.
+    instrument: histogram
+    unit: ms
+    stability: development
+    deprecated:
+      reason: renamed
+      renamed_to: acme.checkout.duration   # a new unit (here s) comes from the new metric's entry
+  - id: metric.acme.checkout.duration
+    type: metric
+    metric_name: acme.checkout.duration
+    brief: Checkout duration.
+    instrument: histogram
+    unit: s
+    stability: development
+  - id: registry.acme
+    type: attribute_group
+    brief: Acme attributes.
+    attributes:
+      - id: acme.tenant
+        type: string
+        brief: Tenant.
+        stability: development
+        deprecated:
+          reason: renamed
+          renamed_to: acme.tenant.id
+      - id: acme.tenant.id
+        type: string
+        brief: Tenant id.
+        stability: development
+```
+
+- ``deprecated: "Replaced by `acme.tenant.id`."`` (a plain string) also works.
+- A deprecation without a single clear replacement, such as `reason: obsoleted` or a note naming
+  two targets, is reported as `manual` and never rewritten.
+- An entry that is simply deleted is not detected. Keep it, marked `deprecated`.
+
+**2. Build a knowledge base from the repository.** This only reads the local clone, with no
+network access:
+
+```
+semconv-migrate kb build --registry ../acme-conventions --name acme --out acme-kb.json
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--model-dir` | `model` | Folder with the registry YAML. |
+| `--tags` | every tag | Glob of release tags, such as `'conventions-*'`. The version is the `X.Y.Z` at the end of the tag name. |
+| `--repo-url` | `origin` remote | Web address used for evidence links. |
+| `--name` | name in the repository URL | Name shown in reports. |
+
+Only committed files are read. With no matching tag, the current commit is used, and the build
+says so.
+
+**3. Scan or fix with both sources:**
+
+```
+semconv-migrate kb info --extra-kb acme-kb.json      # check what was loaded
+semconv-migrate scan dashboards rules --extra-kb acme-kb.json
+semconv-migrate fix  dashboards rules --extra-kb acme-kb.json --include-review
+```
+
+Reports name both sources, for example `semconv v1.45.0 + acme conventions-2.1.0`. Threshold
+and unit changes work as they do for upstream metrics: `acme_checkout_latency_milliseconds > 800`
+becomes `acme_checkout_duration_seconds > 0.8`. `--extra-kb` can be repeated. If two sources
+define the same rename, the later file wins, so your registry can override upstream data.
+
+**4. Use it in CI.** Either commit `acme-kb.json` next to your dashboards and rebuild it when the
+registry changes, or build it in the workflow:
+
+```yaml
+- uses: actions/checkout@v5
+- uses: actions/checkout@v5
+  with:
+    repository: acme/conventions   # your registry repository
+    path: acme-conventions
+    fetch-depth: 0                 # release tags are needed
+- run: pipx run semconv-migrate kb build --registry acme-conventions --name acme --out acme-kb.json
+- uses: Drxquantam/semconv-migrate@v0.2.0
+  with:
+    paths: dashboards rules
+    extra-kb: acme-kb.json
+```
+
+With pre-commit, add the option to the hook:
+
+```yaml
+    - id: semconv-migrate
+      args: [--extra-kb, acme-kb.json]
 ```
 
 ## Where the rename data comes from
