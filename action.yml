@@ -18,6 +18,9 @@ inputs:
   summary:
     description: Write a Markdown report to the job summary (true/false).
     default: "true"
+  extra-kb:
+    description: Space-separated knowledge base files of internal registries (built with `kb build --registry`).
+    default: ""
   python-version:
     description: Python version used to run the tool.
     default: "3.12"
@@ -49,14 +52,17 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         SARIF_FILE: ${{ inputs.sarif-file }}
         SUMMARY: ${{ inputs.summary }}
+        EXTRA_KB: ${{ inputs.extra-kb }}
       run: |
         set +e
         read -r -a paths <<< "$SCAN_PATHS"
-        semconv-migrate scan "${paths[@]}" --format sarif --output "$SARIF_FILE"
+        kbs=()
+        for f in $EXTRA_KB; do kbs+=(--extra-kb "$f"); done
+        semconv-migrate scan "${paths[@]}" "${kbs[@]}" --format sarif --output "$SARIF_FILE"
         if [ "$SUMMARY" = "true" ]; then
-          semconv-migrate scan "${paths[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+          semconv-migrate scan "${paths[@]}" "${kbs[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
         fi
-        semconv-migrate scan "${paths[@]}" --fail-on "$FAIL_ON"
+        semconv-migrate scan "${paths[@]}" "${kbs[@]}" --fail-on "$FAIL_ON"
         code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         exit $code

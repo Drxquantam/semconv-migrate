@@ -16,7 +16,7 @@ from semconv_migrate import __version__
 from semconv_migrate.engine.analyze import Options
 from semconv_migrate.engine.models import Confidence
 from semconv_migrate.extract.sites import SiteKind
-from semconv_migrate.kb.index import KBIndex, load, load_default
+from semconv_migrate.kb.index import KBIndex, load_with
 from semconv_migrate.report import terminal, to_json, to_markdown, to_sarif
 from semconv_migrate.rewrite import RewriteError, held_sites, plan_file, write
 from semconv_migrate.scan import scan
@@ -47,11 +47,22 @@ class Format(StrEnum):
 
 
 PathsArg = Annotated[list[Path] | None, typer.Argument(help="Files or directories (default: .)")]
-KbOpt = Annotated[Path | None, typer.Option("--kb", help="Use this knowledge base JSON file.")]
+KbOpt = Annotated[
+    Path | None,
+    typer.Option("--kb", help="Use this knowledge base JSON file instead of the bundled one."),
+]
+ExtraKbOpt = Annotated[
+    list[Path] | None,
+    typer.Option(
+        "--extra-kb",
+        help="Also use this knowledge base (e.g. an internal registry built with "
+        "`kb build --registry`). Repeatable; later files win on conflicts.",
+    ),
+]
 
 
-def _index(kb: Path | None) -> KBIndex:
-    return load(kb) if kb else load_default()
+def _index(kb: Path | None, extra: list[Path] | None = None) -> KBIndex:
+    return load_with(kb, extra or [])
 
 
 def _console() -> Console:
@@ -94,9 +105,10 @@ def scan_cmd(
         FailOn, typer.Option("--fail-on", help="Exit 1 on findings at this level or above.")
     ] = FailOn.any,
     kb: KbOpt = None,
+    extra_kb: ExtraKbOpt = None,
 ) -> None:
     """Report queries affected by semantic-convention renames."""
-    index = _index(kb)
+    index = _index(kb, extra_kb)
     result, _ = scan(paths or [Path(".")], index)
     if json_out:
         fmt = Format.json
@@ -145,9 +157,10 @@ def fix(
         bool, typer.Option("--dry-run", help="Show the diff without writing files.")
     ] = False,
     kb: KbOpt = None,
+    extra_kb: ExtraKbOpt = None,
 ) -> None:
     """Rewrite affected queries in place (safe changes only, unless --include-review)."""
-    index = _index(kb)
+    index = _index(kb, extra_kb)
     console = _console()
     result, scans = scan(paths or [Path(".")], index, Options())
     changed = 0
@@ -205,9 +218,10 @@ def explain(
     finding_id: str,
     paths: PathsArg = None,
     kb: KbOpt = None,
+    extra_kb: ExtraKbOpt = None,
 ) -> None:
     """Explain one finding (by the id shown in JSON/SARIF output) with its evidence."""
-    index = _index(kb)
+    index = _index(kb, extra_kb)
     result, _ = scan(paths or [Path(".")], index)
     for f in result.findings:
         if f.id == finding_id:
@@ -230,15 +244,17 @@ def explain(
 
 
 @kb_app.command("info")
-def kb_info(kb: KbOpt = None) -> None:
+def kb_info(kb: KbOpt = None, extra_kb: ExtraKbOpt = None) -> None:
     """Show which semconv releases the bundled data covers."""
-    index = _index(kb)
+    index = _index(kb, extra_kb)
     k = index.kb
     verdicts = collections.Counter(f"{r.kind.value}/{r.verdict.value}" for r in k.renames)
     typer.echo(
         f"semantic-conventions {k.releases[0]} .. {k.latest_release} "
         f"({len(k.releases)} releases, commit {k.latest_commit[:12]})"
     )
+    if extra_kb:
+        typer.echo(f"with {index.label}")
     typer.echo(
         f"{len(k.metrics)} metrics, {len(k.attributes)} attributes, {len(k.renames)} renames"
     )
@@ -248,20 +264,70 @@ def kb_info(kb: KbOpt = None) -> None:
 
 @kb_app.command("build")
 def kb_build(
+    out: Annotated[Path, typer.Option("--out", help="Where to write the knowledge base JSON.")],
     repo: Annotated[
-        Path,
+        Path | None,
         typer.Option(
             "--semconv-repo", help="Local clone of open-telemetry/semantic-conventions with tags."
         ),
-    ],
-    out: Annotated[Path, typer.Option("--out", help="Where to write the knowledge base JSON.")],
+    ] = None,
+    registry: Annotated[
+        Path | None,
+        typer.Option(
+            "--registry",
+            help="Local git repository of an internal registry in semconv YAML format. "
+            "Use the result with --extra-kb.",
+        ),
+    ] = None,
+    model_dir: Annotated[
+        str, typer.Option("--model-dir", help="Registry YAML folder inside the repository.")
+    ] = "model",
+    tags: Annotated[
+        str | None,
+        typer.Option(
+            "--tags",
+            help="Glob of release tags; the version is the X.Y.Z at the end of the tag name "
+            "(default: v* for --semconv-repo, every tag for --registry). With --registry and "
+            "no matching tag, the current commit is used.",
+        ),
+    ] = None,
+    repo_url: Annotated[
+        str | None,
+        typer.Option(
+            "--repo-url",
+            help="Web URL for evidence links (default: the repository's origin remote).",
+        ),
+    ] = None,
+    name: Annotated[
+        str, typer.Option("--name", help="Short name shown in reports, e.g. acme.")
+    ] = "",
 ) -> None:
-    """Rebuild the knowledge base from a local semantic-conventions clone (no network)."""
-    from semconv_migrate.kb.build import build
+    """Build a knowledge base from upstream semantic conventions or an internal registry
+    (local git repository, no network)."""
+    from semconv_migrate.kb.build import BuildConfig, build, origin_url
     from semconv_migrate.kb.build import write as write_kb
 
-    kb, report = build(repo)
+    if (repo is None) == (registry is None):
+        typer.echo("Give exactly one of --semconv-repo or --registry.", err=True)
+        raise typer.Exit(EXIT_ERROR)
+    if registry is not None:
+        config = BuildConfig(
+            model_dir=model_dir, tag_glob=tags or "*", since=None,
+            repo_url=repo_url or origin_url(registry), name=name,
+        )  # fmt: skip
+        source = registry
+    else:
+        assert repo is not None
+        config = BuildConfig(model_dir=model_dir, tag_glob=tags or "v*", name=name)
+        source = repo
+    try:
+        kb, report = build(source, config)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(EXIT_ERROR) from e
     write_kb(kb, out)
+    if registry is not None and kb.latest_release == kb.latest_commit[:12]:
+        typer.echo(f"No release tags matched {config.tag_glob!r}: read the current commit.")
     typer.echo(
         f"Wrote {out}: {len(report.releases)} releases, {report.renames} renames, "
         f"{len(report.skipped)} guide rows skipped"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -69,10 +70,34 @@ def label_name(attribute: str, strategy: Strategy) -> str:
     return LabelNamer.from_strategy(strategy).build(attribute)
 
 
-class KBIndex:
-    """Indexes a KnowledgeBase for the engine."""
+def merge(base: KnowledgeBase, extras: Sequence[KnowledgeBase]) -> KnowledgeBase:
+    """Add internal registries to a knowledge base. On the same metric or rename id, the later
+    knowledge base wins, so an internal registry can override upstream data."""
+    metrics = dict(base.metrics)
+    attributes = dict(base.attributes)
+    renames = {r.id: r for r in base.renames}
+    for extra in extras:
+        metrics.update(extra.metrics)
+        attributes.update(extra.attributes)
+        for r in extra.renames:
+            renames.pop(r.id, None)
+            renames[r.id] = r
+    return base.model_copy(
+        update={"metrics": metrics, "attributes": attributes, "renames": list(renames.values())}
+    )
 
-    def __init__(self, kb: KnowledgeBase) -> None:
+
+def _label(kb: KnowledgeBase) -> str:
+    name = kb.name or kb.semconv_repository.rstrip("/").rsplit("/", 1)[-1]
+    return f"{name} {kb.latest_release}" if name else kb.latest_release
+
+
+class KBIndex:
+    """Indexes a KnowledgeBase (plus any internal registries merged into it) for the engine."""
+
+    def __init__(self, kb: KnowledgeBase, extras: Sequence[KnowledgeBase] = ()) -> None:
+        self.label = " + ".join([kb.latest_release, *(_label(e) for e in extras)])
+        kb = merge(kb, extras) if extras else kb
         self.kb = kb
         self.metric_renames: dict[str, Rename] = {}
         self.attr_renames: dict[str, Rename] = {}
@@ -173,5 +198,17 @@ def load_default() -> KBIndex:
     return KBIndex(KnowledgeBase.model_validate(json.loads(text)))
 
 
+def read(path: Path) -> KnowledgeBase:
+    return KnowledgeBase.model_validate_json(path.read_text(encoding="utf-8"))
+
+
 def load(path: Path) -> KBIndex:
-    return KBIndex(KnowledgeBase.model_validate_json(path.read_text(encoding="utf-8")))
+    return KBIndex(read(path))
+
+
+def load_with(base: Path | None, extras: Sequence[Path] = ()) -> KBIndex:
+    """The bundled (or given) knowledge base with internal registries merged in."""
+    if not extras:
+        return load(base) if base else load_default()
+    kb = read(base) if base else load_default().kb
+    return KBIndex(kb, [read(p) for p in extras])

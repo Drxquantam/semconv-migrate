@@ -85,7 +85,11 @@ semconv-migrate fix  [PATHS...] [--include-review] [--transition] [--dry-run]
 semconv-migrate explain FINDING_ID [PATHS...]
 semconv-migrate kb info
 semconv-migrate kb build --semconv-repo PATH --out FILE
+semconv-migrate kb build --registry PATH --out FILE [--model-dir DIR] [--tags GLOB] [--name NAME]
 ```
+
+`scan`, `fix`, `explain` and `kb info` accept `--extra-kb FILE` (repeatable) to add an internal
+registry to the bundled data.
 
 - `scan` exits `0` when clean, `1` when there are findings at or above `--fail-on`, and `2` on
   errors.
@@ -108,6 +112,7 @@ paths; `.gitignore` is honoured too.
   with:
     paths: dashboards rules
     fail-on: review
+    # extra-kb: acme-kb.json   # optional: internal registries, space-separated
 - uses: github/codeql-action/upload-sarif@v3
   if: always()
   with:
@@ -124,6 +129,26 @@ The Markdown report is added to the job summary.
   hooks:
     - id: semconv-migrate        # report; or semconv-migrate-fix to apply safe fixes
 ```
+
+### Internal semantic conventions
+
+If your organisation keeps its own registry (for example `acme.*` attributes and metrics) in the
+semantic-conventions YAML format, with `deprecated:` entries for renames, build a knowledge base
+from its git repository and pass it alongside the bundled one:
+
+```
+semconv-migrate kb build --registry ../acme-conventions --name acme --out acme-kb.json
+semconv-migrate scan dashboards --extra-kb acme-kb.json
+```
+
+- Every tag whose name ends in a version (`v2.3.0`, `conventions-2.3.0`) is a release; narrow it
+  with `--tags 'conventions-*'`. With no matching tag, the current commit is read.
+- The YAML is read from `model/`; change it with `--model-dir`.
+- Evidence links point at the repository's `origin` remote, or at `--repo-url`.
+- Upstream renames still apply. If both define the same rename, the `--extra-kb` file wins.
+
+Commit `acme-kb.json` next to your dashboards, or build it in CI, and pass `extra-kb:` to the
+GitHub Action.
 
 ## Where the rename data comes from
 
