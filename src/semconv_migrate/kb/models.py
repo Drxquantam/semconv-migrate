@@ -75,6 +75,7 @@ class Rename(BaseModel):
 
 class KnowledgeBase(BaseModel):
     schema_version: Literal[1] = 1
+    name: str = ""  # set for internal registries; empty for upstream semantic conventions
     semconv_repository: str
     releases: list[str]
     latest_release: str
