@@ -108,7 +108,7 @@ paths; `.gitignore` is honoured too.
 ### GitHub Action
 
 ```yaml
-- uses: Drxquantam/semconv-migrate@v0.1.1
+- uses: Drxquantam/semconv-migrate@v0.2.0
   with:
     paths: dashboards rules
     fail-on: review
@@ -125,7 +125,7 @@ The Markdown report is added to the job summary.
 
 ```yaml
 - repo: https://github.com/Drxquantam/semconv-migrate
-  rev: v0.1.1
+  rev: v0.2.0
   hooks:
     - id: semconv-migrate        # report; or semconv-migrate-fix to apply safe fixes
 ```

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Internal semantic conventions: `kb build --registry PATH` builds a knowledge base from any git
   repository in semconv YAML format (own tag names, `--model-dir`, current commit when untagged,
