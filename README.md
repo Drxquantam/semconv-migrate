@@ -43,6 +43,18 @@ and verifies every rewrite before writing: the file must still parse and every c
 must parse identically with both its own parser and the reference
 [`promql-parser`](https://pypi.org/project/promql-parser/).
 
+> **Warning: what this tool does not do**
+>
+> - **It does not know what your services send.** It knows the official names. If your SDKs or
+>   Collector still send an old name, renaming it empties a panel that works today. Pass
+>   [`--live-metrics`](https://github.com/Drxquantam/semconv-migrate#check-what-your-services-really-send) to check first, or `--transition` to
+>   keep both names.
+> - **It does not find other mistakes in a query.** A wrong label, a wrong filter or wrong maths
+>   stays as it is. "No findings" means no known renames, not that the query is correct.
+> - **It does not fix everything.** `manual` findings are explained but never changed.
+>
+> Run `fix --dry-run` and read the diff before you apply it. See also [Limitations](https://github.com/Drxquantam/semconv-migrate#limitations).
+
 ## Example
 
 ```console
