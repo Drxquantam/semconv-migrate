@@ -15,10 +15,10 @@ from rich.console import Console
 from semconv_migrate import __version__
 from semconv_migrate.engine.analyze import Options
 from semconv_migrate.engine.models import Confidence
-from semconv_migrate.extract.sites import SiteKind
 from semconv_migrate.kb.index import KBIndex, load_with
+from semconv_migrate.live import LiveNamesError, read_names
 from semconv_migrate.report import terminal, to_json, to_markdown, to_sarif
-from semconv_migrate.rewrite import RewriteError, held_sites, plan_file, write
+from semconv_migrate.rewrite import Mode, RewriteError, plan_file, unchanged_queries, write
 from semconv_migrate.scan import scan
 
 app = typer.Typer(
@@ -59,6 +59,34 @@ ExtraKbOpt = Annotated[
         "`kb build --registry`). Repeatable; later files win on conflicts.",
     ),
 ]
+
+
+LiveMetricsOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--live-metrics",
+        help="Metric names your Prometheus has, to check which side of a rename is really sent: "
+        "a saved /api/v1/label/__name__/values response, or one name per line.",
+    ),
+]
+LiveLabelsOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--live-labels",
+        help="The same for label names: a saved /api/v1/labels response, or one name per line.",
+    ),
+]
+
+
+def _options(live_metrics: Path | None, live_labels: Path | None) -> Options:
+    try:
+        return Options(
+            live_metrics=read_names(live_metrics) if live_metrics else None,
+            live_labels=read_names(live_labels) if live_labels else None,
+        )
+    except LiveNamesError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(EXIT_ERROR) from e
 
 
 def _index(kb: Path | None, extra: list[Path] | None = None) -> KBIndex:
@@ -106,10 +134,13 @@ def scan_cmd(
     ] = FailOn.any,
     kb: KbOpt = None,
     extra_kb: ExtraKbOpt = None,
+    live_metrics: LiveMetricsOpt = None,
+    live_labels: LiveLabelsOpt = None,
 ) -> None:
     """Report queries affected by semantic-convention renames."""
+    options = _options(live_metrics, live_labels)
     index = _index(kb, extra_kb)
-    result, _ = scan(paths or [Path(".")], index)
+    result, _ = scan(paths or [Path(".")], index, options)
     if json_out:
         fmt = Format.json
     if sarif:
@@ -158,21 +189,21 @@ def fix(
     ] = False,
     kb: KbOpt = None,
     extra_kb: ExtraKbOpt = None,
+    live_metrics: LiveMetricsOpt = None,
+    live_labels: LiveLabelsOpt = None,
 ) -> None:
     """Rewrite affected queries in place (safe changes only, unless --include-review)."""
+    options = _options(live_metrics, live_labels)
     index = _index(kb, extra_kb)
     console = _console()
-    result, scans = scan(paths or [Path(".")], index, Options())
+    result, scans = scan(paths or [Path(".")], index, options)
     changed = 0
     applied = 0
     failed = False
-    held: list[str] = []
+    left: dict[Mode, list[str]] = {Mode.MANUAL: [], Mode.NOT_SENT: []}
     for fs in scans:
-        held.extend(
-            f"{fs.display}: {s.location}"
-            for s in held_sites(fs)
-            if s.kind in (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY)
-        )
+        for mode, sites in unchanged_queries(fs, include_review, transition).items():
+            left[mode].extend(f"{fs.display}: {s.location}" for s in sites)
         try:
             plan = plan_file(fs, include_review, transition)
         except RewriteError as e:
@@ -200,13 +231,23 @@ def fix(
         f"{remaining['safe']} safe, {remaining['needs_review']} need review, "
         f"{remaining['manual']} manual."
     )
-    if held:
+    reasons = {
+        Mode.MANUAL: "because part of each needs a manual change (see `scan` for the manual "
+        "findings) or its new unit cannot be worked out",
+        Mode.NOT_SENT: "because something they need is still sent only under the old name, so "
+        "they work today",
+    }
+    for mode, locations in left.items():
+        if locations:
+            n = len(locations)
+            console.print(f"Left {n} quer{'y' if n == 1 else 'ies'} unchanged {reasons[mode]}:")
+            for location in locations:
+                console.print(f"  {location}")
+    if changed and not transition and live_metrics is None:
         console.print(
-            f"Left {len(held)} quer{'y' if len(held) == 1 else 'ies'} unchanged because part of "
-            "each needs a manual change (see `scan` for the manual findings):"
+            "Renamed queries return no data until your services send the new names. Pass "
+            "--live-metrics to check what they send, or --transition to keep both names."
         )
-        for location in held:
-            console.print(f"  {location}")
     if not include_review and remaining["needs_review"]:
         console.print("Re-run with --include-review to also apply unit and threshold changes.")
     if failed or result.errors:

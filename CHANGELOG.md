@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `--live-metrics FILE` and `--live-labels FILE` on `scan` and `fix`: check which names your
+  Prometheus really has. Queries whose new name is not sent yet are left alone, and queries whose
+  old and new names are both sent read both.
+- Fix: `--transition` no longer mixes units. When a rename changes the unit (ms -> s), the new half
+  is converted back, so both halves match the panel unit. Queries whose unit change cannot be
+  worked out are left unchanged and listed.
+- Fix: queries in a panel with a unit are rescaled together or not at all, so one panel never shows
+  two units.
+- `fix` now suggests `--live-metrics` or `--transition` after a plain rename.
+
 ## 0.2.0
 
 - Internal semantic conventions: `kb build --registry PATH` builds a knowledge base from any git
