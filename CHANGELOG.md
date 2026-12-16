@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - `--live-metrics FILE` and `--live-labels FILE` on `scan` and `fix`: check which names your
   Prometheus really has. Queries whose new name is not sent yet are left alone, and queries whose

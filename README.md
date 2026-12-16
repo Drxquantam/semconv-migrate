@@ -148,7 +148,7 @@ covers the whole server, so a label counts as sent if any metric has it.
 ### GitHub Action
 
 ```yaml
-- uses: Drxquantam/semconv-migrate@v0.2.0
+- uses: Drxquantam/semconv-migrate@v0.3.0
   with:
     paths: dashboards rules
     fail-on: review
@@ -165,7 +165,7 @@ The Markdown report is added to the job summary.
 
 ```yaml
 - repo: https://github.com/Drxquantam/semconv-migrate
-  rev: v0.2.0
+  rev: v0.3.0
   hooks:
     - id: semconv-migrate        # report; or semconv-migrate-fix to apply safe fixes
 ```
@@ -263,7 +263,7 @@ registry changes, or build it in the workflow:
     path: acme-conventions
     fetch-depth: 0                 # release tags are needed
 - run: pipx run semconv-migrate kb build --registry acme-conventions --name acme --out acme-kb.json
-- uses: Drxquantam/semconv-migrate@v0.2.0
+- uses: Drxquantam/semconv-migrate@v0.3.0
   with:
     paths: dashboards rules
     extra-kb: acme-kb.json
