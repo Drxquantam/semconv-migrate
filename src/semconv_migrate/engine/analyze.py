@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from semconv_migrate.engine.models import Confidence, Edit, ExprResult, Finding, FindingKind
+from semconv_migrate.engine.models import Confidence, Edit, ExprResult, Finding, FindingKind, Seen
 from semconv_migrate.kb.index import (
     KBIndex,
     SeriesMatch,
@@ -117,6 +117,22 @@ class StringLitName:
 @dataclass
 class Options:
     transition_check: bool = True
+    live_metrics: frozenset[str] | None = None  # series names the server has; None: unknown
+    live_labels: frozenset[str] | None = None
+
+
+SEEN_TEXT = {
+    Seen.OLD: "; it is still sent only under the old name",
+    Seen.BOTH: "; it is sent under both names",
+}
+
+
+def _seen(old: str, new: str, live: frozenset[str] | None) -> Seen | None:
+    if live is None:
+        return None
+    if old in live:
+        return Seen.BOTH if new in live else Seen.OLD
+    return Seen.NEW if new in live else Seen.NEITHER
 
 
 def _evidence(chain: list[Rename]) -> list[Evidence]:
@@ -135,7 +151,8 @@ def format_number(value: float) -> str:
 
 
 class _Analyzer:
-    def __init__(self, src: str, tree: ast.Node, index: KBIndex) -> None:
+    def __init__(self, src: str, tree: ast.Node, index: KBIndex, options: Options) -> None:
+        self.options = options
         self.src = src
         self.tree = tree
         self.index = index
@@ -187,6 +204,23 @@ class _Analyzer:
                 continue
             self._metric_finding(s, renamed)
 
+    def _metric_target(self, m: SeriesMatch) -> tuple[list[str], list[Rename]]:
+        """Current name of a metric, or the newest one really sent: libraries can lag behind
+        and use a name that has since been renamed again."""
+        targets, chain = self.index.final_metric(m.otel_name)
+        for n in range(len(chain), 0, -1) if self.options.live_metrics else ():
+            r = chain[n - 1]
+            variant = self.index.latest_variant(r.new[0]) if len(r.new) == 1 else None
+            if r.verdict != Verdict.RENAMED or variant is None:
+                continue
+            try:
+                base = prometheus_name(r.new[0], variant.unit, variant.instrument, m.strategy)
+            except TranslationError:
+                continue
+            if self.options.live_metrics and base + m.suffix in self.options.live_metrics:
+                return r.new, chain[:n]
+        return targets, chain
+
     def _metric_finding(self, s: _Sel, matches: list[SeriesMatch]) -> None:
         old_text = self._metric_text(s)
         span = self._metric_span(s)
@@ -195,7 +229,7 @@ class _Analyzer:
         problems: list[str] = []
         chain_all: list[Rename] = []
         for m in matches:
-            targets, chain = self.index.final_metric(m.otel_name)
+            targets, chain = self._metric_target(m)
             chain_all.extend(r for r in chain if r not in chain_all)
             last = chain[-1]
             if last.verdict != Verdict.RENAMED or len(targets) != 1:
@@ -252,7 +286,7 @@ class _Analyzer:
         new_name, results = next(iter(outcomes.items()))
         factors = {f for _, _, f in results}
         old_units = sorted({m.variant.unit for m, _, _ in results})
-        new_v = self.index.latest_variant(self.index.final_metric(results[0][0].otel_name)[0][0])
+        new_v = self.index.latest_variant(self._metric_target(results[0][0])[0][0])
         new_unit = new_v.unit if new_v else ""
         strategy = results[0][0].strategy
         s.factor = self._series_scale(
@@ -279,6 +313,8 @@ class _Analyzer:
         msg = f"Metric `{old_text}` was renamed to `{new_name}`"
         if notes:
             msg += " (" + "; ".join(notes) + ")"
+        seen = _seen(old_text, new_name, self.options.live_metrics)
+        msg += SEEN_TEXT.get(seen, "") if seen else ""
         self.findings.append(
             Finding(
                 kind=FindingKind.METRIC_RENAME,
@@ -294,6 +330,7 @@ class _Analyzer:
                     Edit(start=span[0], end=span[1], old=self.src[span[0] : span[1]], new=new_text)
                 ],
                 strategy=strategy.value,
+                seen=seen,
             )
         )
 
@@ -372,6 +409,23 @@ class _Analyzer:
     def _subtree_sels(self, node: ast.Node) -> list[_Sel]:
         return [self.sels[id(n)] for n in ast.walk(node) if isinstance(n, ast.Selector)]
 
+    def _attribute_target(
+        self, attr: str, metric: str | None, strategy: Strategy
+    ) -> tuple[list[str], list[Rename]]:
+        """Like `_metric_target`, for an attribute."""
+        targets, chain = self.index.final_attribute(attr, metric)
+        for n in range(len(chain), 0, -1) if self.options.live_labels else ():
+            r = chain[n - 1]
+            if r.verdict != Verdict.RENAMED or len(r.new) != 1:
+                continue
+            try:
+                label = label_name(r.new[0], strategy)
+            except TranslationError:
+                continue
+            if self.options.live_labels and label in self.options.live_labels:
+                return r.new, chain[:n]
+        return targets, chain
+
     def _label_targets(
         self, label: str, sels: list[_Sel]
     ) -> tuple[str, list[Rename]] | _Problem | None:
@@ -396,7 +450,7 @@ class _Analyzer:
         for attr, strategy in candidates:
             metric_list: list[str | None] = [*sorted(metrics)] or [None]
             for metric in metric_list:
-                targets, chain = self.index.final_attribute(attr, metric)
+                targets, chain = self._attribute_target(attr, metric, strategy)
                 if not chain:
                     continue
                 seen.extend(r for r in chain if r not in seen)
@@ -444,6 +498,7 @@ class _Analyzer:
         if not name.quoted and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", new_label):
             text = encode_string(new_label)
         self.label_map[name.value] = new_label
+        seen = _seen(name.value, new_label, self.options.live_labels)
         self.findings.append(
             Finding(
                 kind=FindingKind.LABEL_RENAME,
@@ -452,7 +507,9 @@ class _Analyzer:
                 new=new_label,
                 start=name.start,
                 end=name.end,
-                message=f"Label `{name.value}` was renamed to `{new_label}`",
+                message=f"Label `{name.value}` was renamed to `{new_label}`"
+                + (SEEN_TEXT.get(seen, "") if seen else ""),
+                seen=seen,
                 rename_ids=[r.id for r in chain],
                 evidence=_evidence(chain),
                 edits=[
@@ -774,7 +831,18 @@ def apply_edits(src: str, edits: list[Edit]) -> str:
     return out
 
 
-def _is_transition(src: str, tree: ast.Node, index: KBIndex) -> bool:
+def transition_query(body: str, edits: list[Edit], scale: float | None) -> str | None:
+    """`(old) or (new)`, with the new half converted back to the old unit when the fixes multiply
+    its values by `scale`. None if the scale is unknown: the halves could differ in unit."""
+    if scale is None or scale == 0:
+        return None
+    new = apply_edits(body, edits)
+    if scale != 1.0:
+        new = f"({new}) * {format_number(1 / scale)}"
+    return f"({body}) or ({new})"
+
+
+def _is_transition(src: str, tree: ast.Node, index: KBIndex, options: Options) -> bool:
     """True for `(old) or (new)` produced by --transition, so fixes stay idempotent."""
     if not (isinstance(tree, ast.Binary) and tree.op == "or" and tree.matching is None):
         return False
@@ -783,14 +851,18 @@ def _is_transition(src: str, tree: ast.Node, index: KBIndex) -> bool:
     inner_l = src[tree.lhs.expr.start : tree.lhs.expr.end]
     inner_r = src[tree.rhs.expr.start : tree.rhs.expr.end]
     try:
-        sub = analyze(inner_l, index, Options(transition_check=False))
+        sub = analyze(inner_l, index, replace(options, transition_check=False))
     except RecursionError:
         return False
     if not sub.findings:
         return False
     for levels in ({Confidence.SAFE}, {Confidence.SAFE, Confidence.REVIEW}):
         edits = [e for f in sub.findings if f.confidence in levels for e in f.edits]
-        if edits and apply_edits(inner_l, edits) == inner_r:
+        if not edits:
+            continue
+        if apply_edits(inner_l, edits) == inner_r:
+            return True
+        if transition_query(inner_l, edits, sub.result_scale) == src.strip():
             return True
     return False
 
@@ -802,9 +874,9 @@ def analyze(src: str, index: KBIndex, options: Options | None = None) -> ExprRes
         parsed = parse_checked(src)
     except CheckError as e:
         return ExprResult(expr=src, error=str(e))
-    if options.transition_check and _is_transition(src, parsed.tree, index):
+    if options.transition_check and _is_transition(src, parsed.tree, index, options):
         return ExprResult(expr=src, transitioned=True)
-    a = _Analyzer(src, parsed.tree, index)
+    a = _Analyzer(src, parsed.tree, index, options)
     a.run()
     findings = sorted(a.findings, key=lambda f: (f.start, f.kind))
     return ExprResult(
@@ -812,4 +884,4 @@ def analyze(src: str, index: KBIndex, options: Options | None = None) -> ExprRes
     )
 
 
-__all__ = ["Options", "Strategy", "analyze", "apply_edits", "format_number"]
+__all__ = ["Options", "Strategy", "analyze", "apply_edits", "format_number", "transition_query"]

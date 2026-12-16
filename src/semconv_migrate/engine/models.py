@@ -16,6 +16,15 @@ class Confidence(StrEnum):
     MANUAL = "manual"  # explained, never applied
 
 
+class Seen(StrEnum):
+    """Which side of a rename the live data has (only known with --live-metrics/--live-labels)."""
+
+    OLD = "old"
+    NEW = "new"
+    BOTH = "both"
+    NEITHER = "neither"
+
+
 class FindingKind(StrEnum):
     METRIC_RENAME = "metric_rename"
     LABEL_RENAME = "label_rename"
@@ -56,6 +65,7 @@ class Finding(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     edits: list[Edit] = Field(default_factory=list)
     strategy: str | None = None
+    seen: Seen | None = None
 
     @property
     def rule_id(self) -> str:

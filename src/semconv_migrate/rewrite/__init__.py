@@ -2,11 +2,20 @@
 
 from semconv_migrate.rewrite.apply import (
     FilePlan,
+    Mode,
     RewriteError,
-    held_sites,
     plan_file,
     select,
+    unchanged_queries,
     write,
 )
 
-__all__ = ["FilePlan", "RewriteError", "held_sites", "plan_file", "select", "write"]
+__all__ = [
+    "FilePlan",
+    "Mode",
+    "RewriteError",
+    "plan_file",
+    "select",
+    "unchanged_queries",
+    "write",
+]

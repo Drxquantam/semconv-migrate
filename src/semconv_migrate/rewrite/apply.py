@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass, field
+from enum import StrEnum
 
-from semconv_migrate.engine.analyze import apply_edits
-from semconv_migrate.engine.models import Confidence, Edit, Finding
+from semconv_migrate.engine.analyze import apply_edits, transition_query
+from semconv_migrate.engine.models import Confidence, Edit, ExprResult, Finding, Seen
 from semconv_migrate.extract.sites import Site, SiteKind, extract
 from semconv_migrate.extract.textmap import DecodeError, encode, to_parent
 from semconv_migrate.promql.check import CheckError, parse_checked
 from semconv_migrate.scan import FileScan
+
+QUERY_KINDS = (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY)
 
 
 class RewriteError(ValueError):
@@ -30,45 +33,108 @@ def select(findings: list[Finding], include_review: bool) -> list[Finding]:
     return [f for f in findings if f.confidence in allowed and f.edits]
 
 
-def _transition(site: Site, edits: list[Edit]) -> list[Edit]:
+def _transition(site: Site, res: ExprResult, chosen: list[Finding]) -> list[Edit] | None:
+    """One edit turning the query into `(old) or (new)`; None if the units may not match."""
     expr = site.expr
     start = len(expr) - len(expr.lstrip())
     end = len(expr.rstrip())
     body = expr[start:end]
-    shifted = [e.model_copy(update={"start": e.start - start, "end": e.end - start}) for e in edits]
-    new_body = apply_edits(body, shifted)
-    return [Edit(start=start, end=end, old=body, new=f"({body}) or ({new_body})")]
+    shifted = [
+        e.model_copy(update={"start": e.start - start, "end": e.end - start})
+        for f in chosen
+        for e in f.edits
+    ]
+    # Unit changes are never safe, so safe-only edits leave the values as they were.
+    scale = res.result_scale if any(f.confidence == Confidence.REVIEW for f in chosen) else 1.0
+    new = transition_query(body, shifted, scale)
+    return None if new is None else [Edit(start=start, end=end, old=body, new=new)]
 
 
-def held_sites(fs: FileScan) -> list[Site]:
-    """Queries left unchanged because part of them needs a manual change.
+class Mode(StrEnum):
+    """What `fix` does with a query."""
 
-    Applying only the automatic part could turn a query that is merely outdated into one that
-    returns wrong results (e.g. a renamed metric still filtered on a label that no longer
-    exists), so such a query, its legend and its panel unit are left as they are.
+    RENAME = "rename"
+    BOTH = "both"  # `(old) or (new)`
+    MANUAL = "manual"  # unchanged: part of it needs a manual change
+    NOT_SENT = "not_sent"  # unchanged: the new name is not sent yet
+
+
+UNCHANGED = {Mode.MANUAL, Mode.NOT_SENT}
+
+
+def site_modes(fs: FileScan, include_review: bool, transition: bool) -> dict[int, Mode]:
+    """How to handle each site, by `id(site)`.
+
+    A query is left unchanged as a whole when part of it needs a manual change: applying only
+    the automatic part could turn a query that is merely outdated into one that returns wrong
+    results (e.g. a renamed metric still filtered on a label that no longer exists). The same
+    goes for a query whose old name is the only one sent. Its legend and its panel unit follow
+    the query.
     """
-    held: list[Site] = []
-    for site, _res, findings in fs.results:
-        if site.kind in (SiteKind.PROMQL, SiteKind.VARIABLE_QUERY) and any(
-            f.confidence == Confidence.MANUAL for f in findings
-        ):
-            held.append(site)
-    held_ids = {id(s) for s in held}
+    modes: dict[int, Mode] = {}
+    rescaled: set[int] = set()
+    for site, res, findings in fs.results:
+        if site.kind not in QUERY_KINDS:
+            continue
+        chosen = select(findings, include_review)
+        seen = {f.seen for f in findings}
+        mode = Mode.RENAME
+        if any(f.confidence == Confidence.MANUAL for f in findings):
+            mode = Mode.MANUAL
+        elif chosen and transition:
+            mode = Mode.BOTH
+        elif chosen and Seen.OLD in seen:
+            mode = Mode.NOT_SENT
+        elif chosen and Seen.BOTH in seen:
+            mode = Mode.BOTH
+        if mode == Mode.BOTH and site.kind == SiteKind.PROMQL and not _transition(
+            site, res, chosen
+        ):  # fmt: skip
+            mode = Mode.MANUAL
+        modes[id(site)] = mode
+        if res.result_scale != 1.0 and any(f.confidence == Confidence.REVIEW for f in chosen):
+            rescaled.add(id(site))
     for site, _res, _findings in fs.results:
-        if any(id(s) in held_ids for s in site.sources):
-            held.append(site)
-    for s in list(held):
-        held.extend(s.linked)
-    return held
+        if site.kind != SiteKind.PANEL_UNIT:
+            continue
+        # A panel has one unit: rescale all of its queries or none of them.
+        ids = [id(s) for s in site.sources]
+        kept = {modes[i] for i in ids if i in modes} - {Mode.RENAME}
+        if not kept:
+            continue
+        reason = Mode.NOT_SENT if Mode.NOT_SENT in kept else Mode.MANUAL
+        for i in ids:
+            if modes.get(i) == Mode.RENAME and i in rescaled:
+                modes[i] = reason
+        modes[id(site)] = reason
+    for site in fs.sites:
+        for linked in site.linked:
+            if id(site) in modes:
+                modes[id(linked)] = modes[id(site)]
+    return modes
+
+
+def unchanged_queries(
+    fs: FileScan, include_review: bool, transition: bool
+) -> dict[Mode, list[Site]]:
+    """Affected queries that `fix` leaves as they are, by reason."""
+    modes = site_modes(fs, include_review, transition)
+    return {
+        mode: [
+            s for s, _res, _f in fs.results if s.kind in QUERY_KINDS and modes.get(id(s)) == mode
+        ]
+        for mode in (Mode.MANUAL, Mode.NOT_SENT)
+    }
 
 
 def plan_file(fs: FileScan, include_review: bool, transition: bool) -> FilePlan | None:
     """Compute the new file text; raise RewriteError if any edit cannot be made exactly."""
     raw_edits: list[tuple[int, int, str]] = []
     plan = FilePlan(fs.display, fs.text)
-    held = {id(s) for s in held_sites(fs)}
-    for site, _res, findings in fs.results:
-        if id(site) in held:
+    modes = site_modes(fs, include_review, transition)
+    for site, res, findings in fs.results:
+        mode = modes.get(id(site), Mode.BOTH if transition else Mode.RENAME)
+        if mode in UNCHANGED:
             continue
         chosen = select(findings, include_review)
         if not chosen:
@@ -76,10 +142,11 @@ def plan_file(fs: FileScan, include_review: bool, transition: bool) -> FilePlan 
         if not site.writable:
             continue
         edits = [e for f in chosen for e in f.edits]
-        if transition and site.kind == SiteKind.PROMQL:
-            edits = _transition(site, edits)
-        elif transition:
-            continue
+        if mode == Mode.BOTH:
+            both = _transition(site, res, chosen) if site.kind == SiteKind.PROMQL else None
+            if both is None:
+                continue  # legends, variables and panel units keep following the old name
+            edits = both
         try:
             new_expr = apply_edits(site.expr, edits)
         except ValueError as err:
